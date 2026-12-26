@@ -7,7 +7,7 @@ import java.time.MonthDay
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val Known = Regex("""(\d{4}|-)-(\d{1,2})-(\d{1,2})(?:[T ].*)?""")
+private val Dashed = Regex("""(\d{4}|-)-(\d{1,2})-(\d{1,2})(?:[T ].*)?""")
 private val Compact = Regex("""(\d{4}|--)(\d{2})(\d{2})(?:T.*)?""")
 
 // year: null = not known
@@ -30,7 +30,7 @@ class Day(val year: Int?, val month: Int, val day: Int) {
         }
 
         fun parse(text: String): Day? {
-            val found = Known.matchEntire(text.trim()) ?: Compact.matchEntire(text.trim()) ?: return null
+            val found = Dashed.matchEntire(text.trim()) ?: Compact.matchEntire(text.trim()) ?: return null
             val (year, month, day) = found.destructured
             return of(year.toIntOrNull(), month.toInt(), day.toInt())
         }
