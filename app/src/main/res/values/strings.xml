@@ -148,9 +148,18 @@
     <string name="all_known">All contacts of this file are here already</string>
     <string name="import_failed">The file could not be read to its end. What was imported is there.</string>
     <string name="export_failed">The contacts could not be exported</string>
-    <string name="exported_not_all">%1$,d contacts exported, %2$,d not</string>
-    <string name="imported_not_all">%1$,d contacts imported, %2$,d not</string>
-    <string name="imported_part">Stopped: %1$,d of %2$,d contacts imported</string>
+    <plurals name="exported_not_all">
+        <item quantity="one">%1$,d contact exported, %2$,d not</item>
+        <item quantity="other">%1$,d contacts exported, %2$,d not</item>
+    </plurals>
+    <plurals name="imported_not_all">
+        <item quantity="one">%1$,d contact imported, %2$,d not</item>
+        <item quantity="other">%1$,d contacts imported, %2$,d not</item>
+    </plurals>
+    <plurals name="imported_part">
+        <item quantity="one">Stopped: %2$,d of %1$,d contact imported</item>
+        <item quantity="other">Stopped: %2$,d of %1$,d contacts imported</item>
+    </plurals>
     <string name="import_place">They will be kept in: %1$s</string>
     <plurals name="import_title">
         <item quantity="one">Import %,d contact?</item>

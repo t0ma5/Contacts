@@ -22,6 +22,7 @@ android {
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
         versionName = "0.1.${versionCode}"
         // Phones only. Compose brings a small native library.
+        //noinspection ChromeOsAbiSupport
         ndk { abiFilters += "arm64-v8a" }
     }
 

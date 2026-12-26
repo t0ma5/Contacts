@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,7 +83,6 @@ private const val MANY = 10
 @Composable
 fun ListPage(hands: Hands, open: (Page) -> Unit) {
     val app = hands.app
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val people = app.people
     var favorites by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +132,7 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
                         },
                     )
                     IconAction(R.drawable.ic_share, stringResource(R.string.share), {
-                        hands.share(picked.map { it.person.id }, picked.singleOrNull()?.person?.name ?: context.getString(R.string.app_name))
+                        hands.share(picked.map { it.person.id }, picked.singleOrNull()?.person?.name ?: app.getString(R.string.app_name))
                     })
                     IconAction(R.drawable.ic_delete, stringResource(R.string.delete), { if (picked.size > MANY) askDelete = true else delete() })
                 }
@@ -167,7 +165,7 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
         if (app.settings.backupFailed) {
             Notice(stringResource(R.string.backup_failed), Action(stringResource(R.string.choose)) { hands.chooseBackupFolder() })
         }
-        if (app.settings.backupMissing > 0) Notice(missingText(context, app.settings.backupMissing))
+        if (app.settings.backupMissing > 0) Notice(missingText(app.settings.backupMissing))
         if (!people.canRead) {
             Access(hands)
             return@Column

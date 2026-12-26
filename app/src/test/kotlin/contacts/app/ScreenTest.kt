@@ -35,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowContentResolver
 
 // Runs the real app without a phone, and saves pictures of it in build/screenshots
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +50,8 @@ class ScreenTest {
         override fun before() {
             fake = Robolectric.buildContentProvider(FakeContacts::class.java).create(ContactsContract.AUTHORITY).get()
             shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(READ_CONTACTS, WRITE_CONTACTS)
+            // Robolectric has none at all, not even an empty list. A phone always has one.
+            ShadowContentResolver.setSyncAdapterTypes(emptyArray())
             fake.add("Anna", "Virtanen", "040 123 4567", starred = true)
             fake.add("Matti", "Korhonen", "050 765 4321")
             for (i in 0 until 40) fake.add("${'B' + i % 20}ea $i", "Test", "09 $i")

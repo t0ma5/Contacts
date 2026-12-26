@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,9 +67,9 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                         stringResource(R.string.backup_now),
                         when {
                             settings.backupFailed -> stringResource(R.string.backup_failed)
-                            settings.backupMissing > 0 -> missingText(context, settings.backupMissing)
+                            settings.backupMissing > 0 -> missingText(settings.backupMissing)
                             last == 0L -> stringResource(R.string.backup_never)
-                            else -> stringResource(R.string.backup_last, time(context.resources.configuration.locales[0], DateFormat.is24HourFormat(context), last))
+                            else -> stringResource(R.string.backup_last, time(LocalConfiguration.current.locales[0], DateFormat.is24HourFormat(context), last))
                         },
                     ) { backUp(app, always = true) }
                     Press(stringResource(R.string.backup_off), stringResource(R.string.backup_off_note)) { app.backup.turnOff() }

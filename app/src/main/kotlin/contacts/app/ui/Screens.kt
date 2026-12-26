@@ -110,14 +110,15 @@ fun backUp(app: ContactsApp, always: Boolean) {
         val text = when (app.backup.run(always)) {
             BackupResult.DONE -> app.getString(R.string.backup_done)
             BackupResult.EMPTY -> app.getString(R.string.backup_empty)
-            BackupResult.PARTLY -> missingText(app, app.settings.backupMissing)
+            BackupResult.PARTLY -> app.settings.backupMissing.toInt().let { app.resources.getQuantityString(R.plurals.backup_missing, it, it) }
             BackupResult.FAILED -> app.getString(R.string.backup_failed)
         }
         app.files.news.trySend(text)
     }
 }
 
-fun missingText(context: Context, count: Long) = context.resources.getQuantityString(R.plurals.backup_missing, count.toInt(), count.toInt())
+@Composable
+fun missingText(count: Long) = pluralStringResource(R.plurals.backup_missing, count.toInt(), count.toInt())
 
 // file: a .vcf that another app opened
 @Composable
@@ -142,7 +143,7 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
         fun <T> ActivityResultLauncher<T>.open(what: T) = try {
             launch(what)
         } catch (_: ActivityNotFoundException) {
-            messages.show(context.getString(R.string.no_app))
+            messages.show(app.getString(R.string.no_app))
         }
         Hands(
             app, messages, context, scope,

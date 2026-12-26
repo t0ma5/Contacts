@@ -177,8 +177,8 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                 news.trySend(
                     when {
                         saved == all -> count(R.plurals.imported, saved)
-                        failed > 0 -> context.getString(R.string.imported_not_all, saved, failed)
-                        else -> context.getString(R.string.imported_part, saved, all)
+                        failed > 0 -> count(R.plurals.imported_not_all, saved, failed)
+                        else -> count(R.plurals.imported_part, all, saved)
                     },
                 )
                 people.refresh()
@@ -219,7 +219,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                 complete = true
                 news.trySend(
                     if (written.failed == 0) count(R.plurals.exported, written.done)
-                    else context.getString(R.string.exported_not_all, written.done, written.failed),
+                    else count(R.plurals.exported_not_all, written.done, written.failed),
                 )
             } finally {
                 if (!complete) removeHalf(uri)

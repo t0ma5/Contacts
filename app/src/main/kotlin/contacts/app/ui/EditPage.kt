@@ -117,7 +117,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
     LaunchedEffect(Unit) {
         val now = readStart(context, page, draft?.entries)
         if (now == null) {
-            hands.messages.show(context.getString(R.string.cant_read))
+            hands.messages.show(app.getString(R.string.cant_read))
             onClose()
             return@LaunchedEffect
         }
@@ -143,7 +143,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
         if (now.lines.any { it.isWrong }) return
         val fields = now.fields.filterNot { it.isEmpty }
         if (fields.isEmpty() && now.photo == null) {
-            hands.messages.show(context.getString(R.string.nothing_typed))
+            hands.messages.show(app.getString(R.string.nothing_typed))
             return
         }
         if (card != null && !now.isChanged) {
@@ -171,13 +171,13 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
                 onSaved(id, lookup)
             } catch (_: ChangedMeanwhileException) {
                 force = true
-                hands.messages.show(context.getString(R.string.changed_meanwhile))
+                hands.messages.show(app.getString(R.string.changed_meanwhile))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Android refused it, or access was taken away. The page stays with everything that was typed.
                 Log.w("Contacts", "Not saved", e)
-                hands.messages.show(context.getString(R.string.not_saved_typed))
+                hands.messages.show(app.getString(R.string.not_saved_typed))
             } finally {
                 isSaving = false
             }
@@ -194,7 +194,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
                 }
             }
             if (file == null) {
-                hands.messages.show(context.getString(R.string.cant_read_photo))
+                hands.messages.show(app.getString(R.string.cant_read_photo))
             } else {
                 draft?.photo?.let { File(it).delete() }
                 draft?.photo = file.path
@@ -216,7 +216,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
                         try {
                             pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                         } catch (_: ActivityNotFoundException) {
-                            hands.messages.show(context.getString(R.string.no_app))
+                            hands.messages.show(app.getString(R.string.no_app))
                         }
                     }
                     for (line in now.lines) key(line.key) { LineEditor(now, line, isChecked) }
