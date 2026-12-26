@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contacts</string>
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="menu">Menu</string>
+    <string name="undo">Undo</string>
+    <string name="done">Done</string>
+    <string name="save">Save</string>
+    <string name="change">Change</string>
+    <string name="choose">Choose</string>
+    <string name="again">Try again</string>
+    <string name="loading">Loading</string>
+    <string name="no_app">No app on this phone can do that</string>
+
+    <!-- The list -->
+    <string name="all">All</string>
+    <string name="favorites">Favorites</string>
+    <string name="search">Search</string>
+    <string name="close_search">Close search</string>
+    <string name="select">Select</string>
+    <string name="select_all">Select all</string>
+    <string name="new_contact">New contact</string>
+    <string name="no_contacts">No contacts yet</string>
+    <string name="no_favorites">No favorites yet</string>
+    <string name="nothing_found">Nothing found</string>
+    <string name="no_name">No name</string>
+    <string name="cant_read">The contacts can\'t be read right now.</string>
+    <string name="allow">Allow</string>
+    <string name="open_settings">Open settings</string>
+    <string name="access_needed">This app shows and changes the contacts on your phone, so it needs access to them. It never goes online.</string>
+    <string name="access_blocked">This app has no access to your contacts. You can allow it in the settings, under “Permissions”.</string>
+    <plurals name="selected">
+        <item quantity="one">%,d selected</item>
+        <item quantity="other">%,d selected</item>
+    </plurals>
+
+    <!-- One contact -->
+    <string name="contact">Contact</string>
+    <string name="edit">Edit</string>
+    <string name="share">Share</string>
+    <string name="delete">Delete</string>
+    <string name="message">Write a message</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="add_favorite">Add to favorites</string>
+    <string name="remove_favorite">Remove from favorites</string>
+    <string name="groups">Groups</string>
+    <string name="kept_in">Kept in</string>
+    <string name="this_phone">This phone</string>
+    <string name="account_name">%1$s, %2$s</string>
+    <string name="cant_share">The contacts could not be shared</string>
+
+    <!-- Deleting -->
+    <plurals name="deleted">
+        <item quantity="one">%,d contact deleted</item>
+        <item quantity="other">%,d contacts deleted</item>
+    </plurals>
+    <plurals name="delete_title">
+        <item quantity="one">Delete %,d contact?</item>
+        <item quantity="other">Delete %,d contacts?</item>
+    </plurals>
+    <string name="delete_text">You can undo it for a few seconds. After that they are gone, also from the accounts they are kept in.</string>
+    <string name="not_deleted">Some contacts could not be deleted and are still there</string>
+    <string name="too_late">It is too late to undo this</string>
+
+    <!-- Editing -->
+    <string name="add_field">Add field</string>
+    <string name="remove">Remove</string>
+    <string name="remove_field">Remove %1$s</string>
+    <string name="choose_photo">Choose photo</string>
+    <string name="other_photo">Other photo</string>
+    <string name="cant_read_photo">This photo can\'t be read</string>
+    <string name="more_name">More of the name</string>
+    <string name="more_address">More of the address</string>
+    <string name="own_type">Own name</string>
+    <string name="own_type_label">For example: Summer house</string>
+    <string name="wrong_date">Day and month must exist. The year has four digits, or leave it out.</string>
+    <string name="nothing_typed">Type a name or a number first</string>
+    <string name="not_saved">This could not be saved</string>
+    <string name="not_saved_typed">This could not be saved. What you typed is still here.</string>
+    <string name="changed_meanwhile">Another app changed this contact meanwhile. Save again to keep your version.</string>
+    <string name="leave_title">Leave without saving?</string>
+    <string name="leave_text">What you changed here will be lost.</string>
+    <string name="leave">Leave</string>
+    <string name="online_notice">Android saves new contacts in %1$s, not only on this phone.</string>
+
+    <!-- Kinds of fields -->
+    <string name="name">Name</string>
+    <string name="name_prefix">Title before the name</string>
+    <string name="name_first">First name</string>
+    <string name="name_middle">Middle name</string>
+    <string name="name_last">Last name</string>
+    <string name="name_suffix">Title after the name</string>
+    <string name="nickname">Nickname</string>
+    <string name="work">Work</string>
+    <string name="work_company">Company</string>
+    <string name="work_department">Department</string>
+    <string name="work_title">Job</string>
+    <string name="phone">Phone</string>
+    <string name="email">E-mail</string>
+    <string name="address">Address</string>
+    <string name="address_street">Street</string>
+    <string name="address_box">Post box</string>
+    <string name="address_area">Part of town</string>
+    <string name="address_code">Postcode</string>
+    <string name="address_city">Town</string>
+    <string name="address_region">Region</string>
+    <string name="address_country">Country</string>
+    <string name="date">Date</string>
+    <string name="day">Day</string>
+    <string name="month">Month</string>
+    <string name="year">Year</string>
+    <string name="messenger">Messenger</string>
+    <string name="website">Website</string>
+    <string name="relation">Related person</string>
+    <string name="note">Note</string>
+
+    <!-- Types of fields -->
+    <string name="type_mobile">Mobile</string>
+    <string name="type_home">Home</string>
+    <string name="type_work">Work</string>
+    <string name="type_main">Main</string>
+    <string name="type_fax_work">Fax at work</string>
+    <string name="type_fax_home">Fax at home</string>
+    <string name="type_pager">Pager</string>
+    <string name="type_other">Other</string>
+    <string name="type_birthday">Birthday</string>
+    <string name="type_anniversary">Anniversary</string>
+    <string name="type_jabber">Jabber</string>
+    <string name="type_skype">Skype</string>
+    <string name="type_partner">Partner</string>
+    <string name="type_spouse">Spouse</string>
+    <string name="type_child">Child</string>
+    <string name="type_parent">Parent</string>
+    <string name="type_friend">Friend</string>
+    <string name="type_relative">Relative</string>
+
+    <!-- Files -->
+    <string name="import_file">Import</string>
+    <string name="import_note">Contacts from a .vcf file</string>
+    <string name="export">Export</string>
+    <string name="export_note">All contacts as a .vcf file. Everyone who has the file can read it.</string>
+    <string name="busy">Wait until the other job is done</string>
+    <string name="cant_read_file">This file can\'t be read</string>
+    <string name="no_contacts_in_file">There are no contacts in this file</string>
+    <string name="all_known">All contacts of this file are here already</string>
+    <string name="import_failed">The file could not be read to its end. What was imported is there.</string>
+    <string name="export_failed">The contacts could not be exported</string>
+    <string name="imported_not_all">%1$,d contacts imported, %2$,d not</string>
+    <string name="imported_part">Stopped: %1$,d of %2$,d contacts imported</string>
+    <string name="import_place">They will be kept in: %1$s</string>
+    <plurals name="import_title">
+        <item quantity="one">Import %,d contact?</item>
+        <item quantity="other">Import %,d contacts?</item>
+    </plurals>
+    <plurals name="import_known">
+        <item quantity="one">%,d more is here already and is left out.</item>
+        <item quantity="other">%,d more are here already and are left out.</item>
+    </plurals>
+    <plurals name="import_left_out">
+        <item quantity="one">%,d detail has no place in this app and is left out.</item>
+        <item quantity="other">%,d details have no place in this app and are left out.</item>
+    </plurals>
+    <plurals name="importing">
+        <item quantity="one">Importing %1$,d of %2$,d</item>
+        <item quantity="other">Importing %1$,d of %2$,d</item>
+    </plurals>
+    <plurals name="exporting">
+        <item quantity="one">Exporting %1$,d of %2$,d</item>
+        <item quantity="other">Exporting %1$,d of %2$,d</item>
+    </plurals>
+    <plurals name="imported">
+        <item quantity="one">%,d contact imported</item>
+        <item quantity="other">%,d contacts imported</item>
+    </plurals>
+    <plurals name="exported">
+        <item quantity="one">%,d contact exported</item>
+        <item quantity="other">%,d contacts exported</item>
+    </plurals>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="settings_list">List</string>
+    <string name="sort_last">Sort by last name</string>
+    <string name="show_last_first">Last name first</string>
+    <string name="show_last_first_note">“Virtanen, Anna” instead of “Anna Virtanen”</string>
+    <string name="show_numbers">Show numbers in the list</string>
+    <string name="light_theme">Light theme</string>
+    <string name="settings_backup">Backup</string>
+    <string name="backup_on">Automatic backup</string>
+    <string name="backup_on_note">Once a day in a folder you choose, if something changed. Everyone who has the file can read it.</string>
+    <string name="backup_folder">Backup folder</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_never">No backup yet</string>
+    <string name="backup_last">Last checked %1$s</string>
+    <string name="backup_off">Turn off automatic backup</string>
+    <string name="backup_off_note">The files that are there stay</string>
+    <string name="backup_done">Your contacts are backed up</string>
+    <string name="backup_failed">The last backup failed. Maybe the folder is gone.</string>
+    <string name="settings_contacts">Contacts</string>
+    <string name="new_go_to">New contacts are kept in</string>
+    <string name="settings_about">About</string>
+    <string name="licences">Licences</string>
+    <string name="licences_note">This app and the work of others in it</string>
+    <string name="licences_text">Contacts: AGPL-3.0\n\nImport and export after Fossify Contacts: GPL-3.0\n\nez-vcard and vinnie by Michael Angstadt: BSD, MIT\n\nThe font Montserrat: SIL Open Font License\n\nAndroidX and Kotlin: Apache-2.0</string>
+</resources>

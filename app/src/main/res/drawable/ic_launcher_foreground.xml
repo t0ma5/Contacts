@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A person, drawn with lines. Until there is a real icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,36a9,9 0,1 0,0 18a9,9 0,1 0,0 -18M37,73c0,-9 7,-13 17,-13s17,4 17,13"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5" />
+</vector>
