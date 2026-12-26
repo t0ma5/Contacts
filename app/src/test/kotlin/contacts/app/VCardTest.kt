@@ -104,6 +104,20 @@ class VCardTest {
         assertEquals(1, read(text(twice)).fields.size)
     }
 
+    // Once with and once without the country: the one that says more stays, whatever the order
+    @Test
+    fun sameNumberTwice() {
+        val short = Field(Kind.PHONE, listOf("040 123 4567"), Phone.TYPE_MOBILE, first = true)
+        val long = Field(Kind.PHONE, listOf("+358 40 123 4567"), Phone.TYPE_MOBILE)
+        for (both in listOf(listOf(short, long), listOf(long, short))) {
+            val phone = read(text(card(*both.toTypedArray(), name = ""))).fields.single()
+            assertEquals("+358 40 123 4567", phone.value)
+            assertTrue(phone.first)
+        }
+        // Another type means something else
+        assertEquals(2, read(text(card(short, long.copy(type = Phone.TYPE_WORK), name = ""))).fields.size)
+    }
+
     @Test
     fun severalJobs() {
         val jobs = listOf(listOf("One", "", ""), listOf("Two", "Sales", "Boss"), listOf("", "", "Painter")).map { Field(Kind.WORK, it) }

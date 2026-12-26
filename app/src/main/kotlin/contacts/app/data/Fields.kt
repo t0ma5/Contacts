@@ -55,13 +55,32 @@ private fun Card.mainName(): Field? {
     return names.find { field -> fold(field.values.filter { it.isNotBlank() }.joinToString(" ")) == fold(name) } ?: names.firstOrNull()
 }
 
-// What is exactly the same in several accounts only once. This is also what files and backups get,
+// Two apps often write one number differently: "040 123 4567" and "+358 40 123 4567". The one with the country stays.
+private fun withoutTwins(phones: List<Field>): List<Field> {
+    val result = ArrayList<Field>()
+    for (field in phones) {
+        val number = plainNumber(field.value)
+        val at = result.indexOfFirst { it.type == field.type && it.label == field.label && sameNumber(plainNumber(it.value), number) }
+        if (at < 0) {
+            result += field
+            continue
+        }
+        val there = result[at]
+        val better = if (number.startsWith("+") && !plainNumber(there.value).startsWith("+")) field else there
+        result[at] = better.copy(first = there.first || field.first)
+    }
+    return result
+}
+
+// What is the same in several accounts only once. This is also what files and backups get,
 // so a birthday and an anniversary on the same day, or a number with two types, must both be here.
 fun Card.visible(): List<Field> {
     val name = mainName()
     return Kind.entries.flatMap { kind ->
-        if (kind == Kind.NAME) listOfNotNull(name) else of(kind).distinctBy { field ->
-            listOf(if (kind == Kind.PHONE) plainNumber(field.value) else field.values.map { it.trim() }, field.type, field.label)
+        when (kind) {
+            Kind.NAME -> listOfNotNull(name)
+            Kind.PHONE -> withoutTwins(of(kind))
+            else -> of(kind).distinctBy { field -> Triple(field.values.map { it.trim() }, field.type, field.label) }
         }
     }
 }
