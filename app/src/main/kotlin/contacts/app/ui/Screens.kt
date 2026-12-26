@@ -67,11 +67,12 @@ class Hands(
     val export: (List<Long>?) -> Unit,
     val chooseBackupFolder: () -> Unit,
 ) {
-    fun start(intent: Intent) {
+    // otherwise: what is told if no app can open it
+    fun start(intent: Intent, otherwise: String? = null) {
         try {
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            messages.show(context.getString(R.string.no_app))
+            messages.show(otherwise ?: context.getString(R.string.no_app))
         } catch (_: SecurityException) {
             messages.show(context.getString(R.string.no_app))
         }

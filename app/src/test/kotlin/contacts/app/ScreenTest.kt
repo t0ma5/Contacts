@@ -18,6 +18,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -228,6 +229,26 @@ class ScreenTest {
         press("New contact")
         waitForText("First name")
         picture("edit-large")
+    }
+
+    // Only the browser goes online, not this app
+    @Test
+    fun aboutOpensTheBrowser() {
+        ready()
+        press("Menu")
+        rule.onNodeWithText("Settings").performClick()
+        rule.waitForIdle()
+        val pages = mapOf(
+            "Source code on GitHub" to "https://github.com/t0ma5/Contacts",
+            "Check for updates" to "https://github.com/t0ma5/Contacts/releases/latest",
+        )
+        for ((row, address) in pages) {
+            rule.onNodeWithText(row).performScrollTo().performClick()
+            val opened = shadowOf(rule.activity).nextStartedActivity
+            assertEquals(Intent.ACTION_VIEW, opened.action)
+            assertEquals(address, opened.dataString)
+        }
+        picture("about")
     }
 
     @Test

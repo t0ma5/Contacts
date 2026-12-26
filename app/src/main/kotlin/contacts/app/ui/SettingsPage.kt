@@ -1,5 +1,6 @@
 package contacts.app.ui
 
+import android.content.Intent
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import contacts.app.R
@@ -32,11 +34,16 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val REPOSITORY = "https://github.com/t0ma5/Contacts"
+
 @Composable
 fun SettingsPage(hands: Hands, onClose: () -> Unit) {
     val app = hands.app
     val settings = app.settings
     val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    // In the browser: this app can't go online
+    fun open(address: String) = hands.start(Intent(Intent.ACTION_VIEW, address.toUri()), app.getString(R.string.no_browser, address.removePrefix("https://")))
     var showLicences by remember { mutableStateOf(false) }
 
     // Read again when the user comes back from Android's settings
@@ -85,6 +92,8 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                 }
 
                 Group(R.string.settings_about)
+                Press(stringResource(R.string.updates), stringResource(R.string.updates_note, version)) { open("$REPOSITORY/releases/latest") }
+                Press(stringResource(R.string.source), REPOSITORY.removePrefix("https://"), R.drawable.ic_github) { open(REPOSITORY) }
                 Press(stringResource(R.string.licences), stringResource(R.string.licences_note)) { showLicences = true }
             }
         }

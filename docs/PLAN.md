@@ -1,13 +1,12 @@
 # Plan
 
-Contacts (`contacts.app`) is a new contacts app for Android 11 and up, arm64. It has the look of Gallery and NoteSync, and takes
-[Fossify Contacts](https://github.com/FossifyOrg/Contacts) 1.6.0 as its guide for what a contacts app must do. English only, dark by
-default. No internet permission, no Google Play services, no ads, no tracking.
+Contacts (`contacts.app`) is a new contacts app for Android 11 and up, arm64. It has the look of Gallery and NoteSync.
+English only, dark by default. No internet permission, no Google Play services, no ads, no tracking.
 
 A step is done when its tests are green. Nothing is built, locally or on GitHub, before the owner says so.
 
-**26 December 2026:** the code and the tests for steps 1, 2, 3 and 5 are written, but nothing has been compiled or run yet. Step 4 waits
-(owner, 26 December 2026). Steps 6 to 8 are open.
+**27 December 2026:** steps 1, 2, 3 and 5 are written and their tests are green on GitHub, but the app has not run on a real phone yet.
+Step 4 waits (owner, 26 December 2026). Steps 6 to 8 are open.
 
 ## Decided by the owner, 26 December 2026
 
@@ -67,16 +66,14 @@ Deleting and adding again would be simpler, but links to other apps would be los
 **Joining duplicates** uses Android's own link between entries (`AggregationExceptions`). Nothing is deleted, and "Separate" takes it back.
 The catch: contacts.google.com still shows two if both are in the Google account.
 
-**vCard** with ez-vcard, and the import and export of Fossify as the base. Written as version 3.0, because more apps read it than 4.0.
+**vCard** with ez-vcard. Written as version 3.0, because more apps read it than 4.0.
 Fields the app can't keep are counted and told after the import, never dropped silently. The same file imported twice doesn't
-make everything double. Fixes that wait in Fossify and belong in from the start:
+make everything double. What goes wrong easily and is taken care of from the start:
 
-| Fossify | What |
-|---|---|
-| [PR 497](https://github.com/FossifyOrg/Contacts/pull/497) | Names from files that only have the full name |
-| [PR 574](https://github.com/FossifyOrg/Contacts/pull/574) | Spaces around names that break the sorting |
-| [PR 543](https://github.com/FossifyOrg/Contacts/pull/543) | Own labels of messengers with a space break the export |
-| [PR 555](https://github.com/FossifyOrg/Contacts/pull/555) | The list follows changes made by other apps |
+- Names from files that only have the full name
+- Spaces around names that break the sorting
+- Own labels of messengers with a space that break the export
+- The list follows changes made by other apps
 
 **Backup** once a day if something changed, with Android's `JobScheduler` (WorkManager would bring a network permission along). The newest
 10 files are kept. A new file is complete before an old one is removed. If the folder is gone, a notice says so. The file is not
@@ -98,13 +95,13 @@ encrypted: "Everyone who has the file can read it."
   Must hold: 5,000 contacts scroll smoothly, a contact survives export and import unchanged.
 - What Robolectric can't show: the rule of Android 16 above, and what Google or Samsung do to contacts. That needs a real phone.
 
-## Features of Fossify Contacts
+## Features
 
 | Feature | Here |
 |---|---|
 | List, search, sorting, favorites, groups, all fields | yes |
 | Import, export, automatic backup | yes |
-| Hidden contacts only for Fossify apps | no, by decision |
+| Hidden contacts that only some apps see | no, by decision |
 | Calling directly, call confirmation, dialpad button | no, the phone app does it |
 | Colors, icon colors, font size, start tab, which tabs and fields are shown | no. Font size follows Android, fields without content are not shown |
 | Merging duplicates in the list only | replaced by real joining |
@@ -114,5 +111,6 @@ encrypted: "Everyone who has the file can read it."
 
 ## Licence
 
-AGPL-3.0 like Gallery and NoteSync. The parts from Fossify stay GPL-3.0 and are named, with its text in `docs/`. Montserrat: OFL.
+AGPL-3.0 like Gallery and NoteSync. Parts that come from GPL-3.0 code stay GPL-3.0 and are named in the code and in the app, with
+the text of the licence in `docs/`. Montserrat: OFL.
 ez-vcard: BSD. ZXing: Apache-2.0.
