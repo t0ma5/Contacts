@@ -28,7 +28,7 @@ fun typeName(context: Context, field: Field): String {
 // How a number is written doesn't matter: spaces, lines, brackets. What is dialled does.
 private const val FILLERS = " -()./\u00A0"
 
-private fun plainNumber(number: String): String {
+fun plainNumber(number: String): String {
     val plain = number.filter { it !in FILLERS }
     return (if (plain.startsWith("00")) "+" + plain.drop(2) else plain).ifEmpty { number }
 }
@@ -37,7 +37,7 @@ private fun plainNumber(number: String): String {
 private const val NUMBER_END = 9
 
 // Both as plainNumber gives them
-private fun sameNumber(a: String, b: String): Boolean {
+fun sameNumber(a: String, b: String): Boolean {
     if (a == b) return true
     // Both tell their country: then they differ
     if (a.startsWith("+") && b.startsWith("+")) return false
@@ -100,6 +100,31 @@ fun Card.editable(): List<Field> {
     // Nothing of it can be changed: the name begins as it is, the rest is added beside it
     return if (writable.isEmpty()) listOfNotNull(mainName()?.copy(id = 0, entry = 0)) else shown
 }
+
+// Without what is here already. What a contact has only once is never replaced.
+fun List<Field>.withNew(new: List<Field>): List<Field> {
+    val all = toMutableList()
+    for (field in new) {
+        if (field.isEmpty) continue
+        val isThere = all.any {
+            it.kind == field.kind && when {
+                field.kind.single -> true
+                field.kind == Kind.PHONE -> sameNumber(plainNumber(it.value), plainNumber(field.value))
+                else -> it.words() == field.words()
+            }
+        }
+        if (!isThere) all += field
+    }
+    return all
+}
+
+// What of "new" has no place, because a contact has it only once and this one has another already. The name is left out:
+// the user chose this contact knowing its name.
+fun List<Field>.noPlaceFor(new: List<Field>): List<Kind> = new
+    .filter { field -> field.kind.single && field.kind != Kind.NAME && !field.isEmpty }
+    .filter { field -> any { it.kind == field.kind && !it.isEmpty && it.words() != field.words() } }
+    .map { it.kind }
+    .distinct()
 
 // To see whether a contact from a file is here already: it is if nothing in it would be new
 class Known(private val context: Context, cards: List<Card>) {

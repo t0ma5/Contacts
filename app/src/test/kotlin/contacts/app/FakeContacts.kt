@@ -6,12 +6,20 @@ import android.content.ContentProviderResult
 import android.content.ContentUris
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.ContactsContract.AggregationExceptions
+import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.Photo
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
+import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
+import android.provider.ContactsContract.Contacts
+import android.provider.ContactsContract.Data
+import android.provider.ContactsContract.PhoneLookup
+import android.provider.ContactsContract.RawContacts
 import java.io.FileNotFoundException
 
 // What Android 16 tells about each table, as far as it is of use here, from its ContactsProvider2. Any other column is an
@@ -20,6 +28,8 @@ private val Told = mapOf(
     "raw_contacts" to setOf("_id", "contact_id", "deleted", "display_name", "display_name_alt", "starred", "account_name", "account_type", "data_set", "dirty", "sourceid", "version"),
     "groups" to setOf("_id", "account_name", "account_type", "data_set", "sourceid", "dirty", "version", "title", "group_visible", "system_id", "deleted", "group_is_read_only"),
     "contacts" to setOf("_id", "has_phone_number", "name_raw_contact_id", "display_name", "display_name_alt", "lookup", "photo_id", "photo_uri", "photo_thumb_uri", "starred"),
+    "aggregation_exceptions" to setOf("_id", "type", "raw_contact_id1", "raw_contact_id2"),
+    "phone_lookup" to setOf("_id", "contact_id", "lookup"),
     "data" to setOf("_id", "raw_contact_id", "contact_id", "mimetype", "is_primary", "is_super_primary", "data_version", "account_name", "account_type", "display_name", "lookup", "starred") +
         (1..15).map { "data$it" },
 )
@@ -33,6 +43,14 @@ class FakeContacts : ContentProvider() {
     @Volatile
     var refusesPhone = false
 
+    // A contact of more entries than this is not made. Android's own limit is 50.
+    @Volatile
+    var mostTogether = 50
+
+    // A contact that comes from joining or separating gets a number far above those of the entries: Android never gives
+    // an old one again, and a test that still uses the old one must fail
+    private var nextContact = 1_000_000L
+
     override fun onCreate(): Boolean {
         db = SQLiteDatabase.create(null)
         val data = (1..15).joinToString { if (it == 15) "data15 BLOB" else "data$it TEXT" }
@@ -42,6 +60,7 @@ class FakeContacts : ContentProvider() {
         )
         db.execSQL("CREATE TABLE rows (_id INTEGER PRIMARY KEY AUTOINCREMENT, raw_contact_id INTEGER, mimetype TEXT, is_primary INTEGER DEFAULT 0, is_super_primary INTEGER DEFAULT 0, $data)")
         db.execSQL("CREATE TABLE groups (_id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, account_name TEXT, account_type TEXT, system_id TEXT, group_visible INTEGER, deleted INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE aggregation_exceptions (_id INTEGER PRIMARY KEY AUTOINCREMENT, type INTEGER, raw_contact_id1 INTEGER, raw_contact_id2 INTEGER, UNIQUE (raw_contact_id1, raw_contact_id2))")
         db.execSQL("CREATE INDEX rows_entry ON rows (raw_contact_id)")
         db.execSQL("CREATE INDEX entry_contact ON raw_contacts (contact_id)")
         db.execSQL("CREATE VIEW data AS SELECT rows.*, raw_contacts.contact_id AS contact_id FROM rows JOIN raw_contacts ON raw_contacts._id = rows.raw_contact_id")
@@ -92,7 +111,18 @@ class FakeContacts : ContentProvider() {
             return db.rawQuery("SELECT data15 FROM data WHERE contact_id = ${number(uri)} AND mimetype = '${Photo.CONTENT_ITEM_TYPE}'", null)
         }
         for (column in projection.orEmpty()) require(column in Told.getValue(table(uri))) { "Invalid column $column" }
-        return db.query(table(uri), projection, both(uri, selection), selectionArgs, null, null, sortOrder)
+        if (table(uri) == "phone_lookup") return lookUpNumber(uri, projection)
+        val path = uri.pathSegments
+        val where = when {
+            // data/emails/lookup/anna%40example.com
+            path.size == 4 && path[1] == "emails" && path[2] == "lookup" -> {
+                require(path[3].none { it == '\'' }) { "The fake takes no quotes" }
+                listOfNotNull("mimetype = '${Email.CONTENT_ITEM_TYPE}' AND data1 = '${path[3]}' COLLATE NOCASE", selection?.let { "($it)" }).joinToString(" AND ")
+            }
+            path.size > 1 && path[1] in kinds -> listOfNotNull("mimetype = '${kinds[path[1]]}'", both(uri, selection)).joinToString(" AND ")
+            else -> both(uri, selection)
+        }
+        return db.query(table(uri), projection, where, selectionArgs, null, null, sortOrder)
     }
 
     private fun changed(entry: Long) = db.execSQL("UPDATE raw_contacts SET version = version + 1 WHERE _id = $entry")
@@ -114,6 +144,105 @@ class FakeContacts : ContentProvider() {
     private fun entriesOf(uri: Uri, where: String?, args: Array<String>?): Set<Long> =
         db.query("rows", arrayOf("raw_contact_id"), both(uri, where), args, null, null, null).use { generateSequence { if (it.moveToNext()) it.getLong(0) else null }.toSet() }
 
+    private fun numbers(sql: String): List<Long> = db.rawQuery(sql, null).use { generateSequence { if (it.moveToNext()) it.getLong(0) else null }.toList() }
+
+    private fun has(type: Int, a: Long, b: Long) = count("aggregation_exceptions", "type = $type AND raw_contact_id1 = ${minOf(a, b)} AND raw_contact_id2 = ${maxOf(a, b)}") > 0
+
+    private fun texts(sql: String): List<String> = db.rawQuery(sql, null).use { generateSequence { if (it.moveToNext()) it.getString(0).orEmpty() else null }.toList() }
+
+    // null: none, as the entry of a chat app often has
+    private fun nameOf(entry: Long): String? =
+        texts("SELECT coalesce(data2, '') || ' ' || coalesce(data3, '') FROM rows WHERE raw_contact_id = $entry AND mimetype = '${StructuredName.CONTENT_ITEM_TYPE}' ORDER BY _id LIMIT 1")
+            .firstOrNull()?.trim()?.ifEmpty { null }
+
+    private fun accountOf(entry: Long) = texts("SELECT coalesce(account_name, '') || '/' || coalesce(account_type, '') FROM raw_contacts WHERE _id = $entry").single()
+
+    private fun numbersOf(entry: Long) = texts("SELECT data1 FROM rows WHERE raw_contact_id = $entry AND mimetype = '${Phone.CONTENT_ITEM_TYPE}'").map { number -> number.filter(Char::isDigit) }
+
+    private fun emailsOf(entry: Long) = texts("SELECT data1 FROM rows WHERE raw_contact_id = $entry AND mimetype = '${Email.CONTENT_ITEM_TYPE}'").map { it.trim().lowercase() }
+
+    private fun share(a: Long, b: Long) = numbersOf(a).any { it.isNotEmpty() && it in numbersOf(b) } || emailsOf(a).any { it.isNotEmpty() && it in emailsOf(b) }
+
+    private fun entriesIn(contact: Long) = numbers("SELECT _id FROM raw_contacts WHERE contact_id = $contact AND deleted = 0 ORDER BY _id")
+
+    // Puts together those of which "same" says so, and those that are tied to them in turn
+    private fun grouped(start: List<Set<Long>>, same: (Set<Long>, Set<Long>) -> Boolean): List<Set<Long>> {
+        val groups = start.map { it.toMutableSet() }.toMutableList()
+        var merged = true
+        while (merged) {
+            merged = false
+            for (a in groups.indices) {
+                val b = (a + 1..groups.lastIndex).firstOrNull { same(groups[a], groups[it]) } ?: continue
+                groups[a].addAll(groups.removeAt(b))
+                merged = true
+                break
+            }
+        }
+        return groups
+    }
+
+    // What Android 16 does with an entry after a link of it changed, as its ContactAggregator2 does it, as far as the app
+    // depends on it: a link "together" joins, also over several entries. Without one, entries with the same name are one contact
+    // if they are in different accounts, or if they share a number or an e-mail. An entry without a name goes by number or
+    // e-mail. A contact with a "separate" inside is held together by links only. And a contact that is split gets a new number.
+    private fun aggregate(entry: Long) {
+        val all = numbers("SELECT _id FROM raw_contacts WHERE deleted = 0 ORDER BY _id")
+        if (entry !in all) return
+        val tied = arrayListOf(entry)
+        var at = 0
+        while (at < tied.size) {
+            val here = tied[at++]
+            tied += all.filter { it !in tied && has(1, it, here) }
+        }
+        val name = nameOf(entry)
+        val alike = all.filter { it != entry && if (name != null) nameOf(it) == name else share(it, entry) }
+        val candidates = (tied.drop(1) + alike).distinct().filter { !has(2, it, entry) }
+        val own = numbers("SELECT contact_id FROM raw_contacts WHERE _id = $entry").single()
+        if (candidates.isEmpty()) {
+            // Nothing holds it where it is
+            if (entriesIn(own).size > 1) db.execSQL("UPDATE raw_contacts SET contact_id = ${nextContact++} WHERE _id = $entry")
+            return
+        }
+        // Android leaves very large contacts as they are
+        if (candidates.size + 1 > mostTogether) return
+        val sure = grouped((listOf(entry) + candidates).map { setOf(it) }) { a, b -> a.any { x -> b.any { y -> has(1, x, y) || share(x, y) } } }
+        // The name alone is enough between accounts: one account doesn't have a person twice
+        val byName = grouped(sure) { a, b -> a.map(::accountOf).none { it in b.map(::accountOf) } }
+        val groups = byName.flatMap { group ->
+            if (group.none { x -> group.any { y -> x < y && has(2, x, y) } }) listOf(group) else grouped(group.map { setOf(it) }) { a, b -> a.any { x -> b.any { y -> has(1, x, y) } } }
+        }
+        // The one with this entry first: what it leaves behind can keep the old number
+        for (group in groups.sortedByDescending { entry in it }) {
+            val whole = numbers("SELECT DISTINCT contact_id FROM raw_contacts WHERE _id IN (${group.joinToString()}) ORDER BY contact_id").filter { group.containsAll(entriesIn(it)) }
+            val contact = if (entry in group) own.takeIf { it in whole } else whole.firstOrNull()
+            db.execSQL("UPDATE raw_contacts SET contact_id = ${contact ?: nextContact++} WHERE _id IN (${group.joinToString()})")
+        }
+    }
+
+    // data/phones/5 and data/5 are the same row
+    private val kinds = mapOf("phones" to Phone.CONTENT_ITEM_TYPE, "emails" to Email.CONTENT_ITEM_TYPE, "postals" to StructuredPostal.CONTENT_ITEM_TYPE)
+
+    // Android compares numbers loosely: with or without the code of the country
+    private fun sameNumber(a: String, b: String): Boolean {
+        val one = a.filter(Char::isDigit)
+        val two = b.filter(Char::isDigit)
+        return one.isNotEmpty() && (one == two || (one.length >= 7 && two.length >= 7 && one.takeLast(7) == two.takeLast(7)))
+    }
+
+    // phone_lookup/040%201: the contacts that have this number
+    private fun lookUpNumber(uri: Uri, projection: Array<String>?): Cursor {
+        val columns = projection ?: arrayOf("_id", "contact_id", "lookup")
+        val found = MatrixCursor(columns)
+        val wanted = uri.pathSegments.getOrNull(1).orEmpty()
+        db.rawQuery("SELECT contact_id, data1 FROM data WHERE mimetype = '${Phone.CONTENT_ITEM_TYPE}' ORDER BY _id", null).use {
+            while (it.moveToNext()) {
+                val contact = it.getLong(0)
+                if (sameNumber(it.getString(1).orEmpty(), wanted)) found.addRow(columns.map { column -> if (column == "lookup") "key$contact" else contact })
+            }
+        }
+        return found
+    }
+
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = when (table(uri)) {
         "contacts" -> db.update("raw_contacts", values, "contact_id = ${number(uri)}", null)
         "data" -> {
@@ -121,8 +250,14 @@ class FakeContacts : ContentProvider() {
             db.update("rows", values, both(uri, selection), selectionArgs)
         }
         "aggregation_exceptions" -> {
-            val (one, two) = listOf("raw_contact_id1", "raw_contact_id2").map { values!!.getAsLong(it) }
-            db.execSQL("UPDATE raw_contacts SET contact_id = (SELECT contact_id FROM raw_contacts WHERE _id = $two) WHERE _id = $one")
+            val (one, two) = listOf("raw_contact_id1", "raw_contact_id2").map { values!!.getAsLong(it) }.sorted()
+            val type = values!!.getAsInteger("type")
+            db.execSQL("DELETE FROM aggregation_exceptions WHERE raw_contact_id1 = $one AND raw_contact_id2 = $two")
+            // 0: automatic, which is the same as no link
+            if (type != 0) db.execSQL("INSERT INTO aggregation_exceptions (type, raw_contact_id1, raw_contact_id2) VALUES ($type, $one, $two)")
+            // Both are looked at again, the one with the smaller number first
+            aggregate(one)
+            aggregate(two)
             1
         }
         else -> db.update(table(uri), values, both(uri, selection), selectionArgs)
@@ -155,5 +290,24 @@ class FakeContacts : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = throw FileNotFoundException("Photos are in the table")
-    override fun getType(uri: Uri): String? = null
+
+    // As ContactsProvider2 of Android 16 answers, for what the app or another app asks about
+    override fun getType(uri: Uri): String? {
+        val path = uri.pathSegments
+        val isOne = path.size > 1
+        return when (path.firstOrNull()) {
+            "contacts" -> if (isOne) Contacts.CONTENT_ITEM_TYPE else Contacts.CONTENT_TYPE
+            "raw_contacts" -> if (isOne) RawContacts.CONTENT_ITEM_TYPE else RawContacts.CONTENT_TYPE
+            "data" -> when {
+                !isOne -> Data.CONTENT_TYPE
+                path[1] == "phones" -> if (path.size > 2) Phone.CONTENT_ITEM_TYPE else Phone.CONTENT_TYPE
+                path[1] == "emails" -> if (path.size > 2) Email.CONTENT_ITEM_TYPE else Email.CONTENT_TYPE
+                path[1] == "postals" -> if (path.size > 2) StructuredPostal.CONTENT_ITEM_TYPE else StructuredPostal.CONTENT_TYPE
+                else -> texts("SELECT mimetype FROM rows WHERE _id = ${path[1].toLong()}").firstOrNull()
+            }
+            "phone_lookup" -> PhoneLookup.CONTENT_TYPE
+            "aggregation_exceptions" -> AggregationExceptions.CONTENT_TYPE
+            else -> null
+        }
+    }
 }

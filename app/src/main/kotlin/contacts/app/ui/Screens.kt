@@ -37,6 +37,7 @@ import contacts.app.ContactsApp
 import contacts.app.R
 import contacts.app.data.BackupResult
 import contacts.app.data.Found
+import contacts.app.data.Request
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,8 @@ import kotlinx.coroutines.launch
 
 const val VCARD = "text/x-vcard"
 
-enum class Kinds { LIST, ONE, EDIT, SETTINGS }
+// FIND and CHOOSE are only for other apps
+enum class Kinds { LIST, ONE, EDIT, SETTINGS, DUPLICATES, CODE, FIND, CHOOSE }
 
 // id 0 on the page EDIT: a new contact
 data class Page(val kind: Kinds, val id: Long = 0, val lookup: String = "") {
@@ -121,13 +123,22 @@ fun backUp(app: ContactsApp, always: Boolean) {
 @Composable
 fun missingText(count: Long) = pluralStringResource(R.plurals.backup_missing, count.toInt(), count.toInt())
 
-// file: a .vcf that another app opened
+private fun firstPage(request: Request?) = Page(
+    when (request) {
+        null -> Kinds.LIST
+        is Request.Choose, is Request.AddTo -> Kinds.CHOOSE
+        is Request.Add -> Kinds.EDIT
+        is Request.Show, is Request.Edit, is Request.ShowOrAdd -> Kinds.FIND
+    },
+)
+
+// file: a .vcf that another app opened. visit: another app wants something else, null = the app was opened by itself.
 @Composable
-fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
+fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messages = rememberMessages()
-    var pages by rememberSaveable(stateSaver = PagesSaver) { mutableStateOf(listOf(Page(Kinds.LIST))) }
+    var pages by rememberSaveable(stateSaver = PagesSaver) { mutableStateOf(listOf(firstPage(visit?.request))) }
     // Survives when Android stops the app while the user chooses a place for the file
     var toExport by rememberSaveable { mutableStateOf<LongArray?>(null) }
 
@@ -191,7 +202,17 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
     }
 
     fun close() {
-        if (pages.size > 1) pages = pages.dropLast(1)
+        if (pages.size > 1) pages = pages.dropLast(1) else visit?.leave()
+    }
+
+    // The contact is shown. Its number and key may be others than before.
+    fun saved(id: Long, lookup: String) {
+        if (visit != null && (visit.request is Request.Add || visit.request is Request.AddTo || visit.request is Request.Edit)) {
+            visit.answer(answerFor(id, lookup), false)
+            return
+        }
+        val rest = pages.dropLast(1).filter { it.kind != Kinds.ONE }
+        pages = (if (id == 0L) rest else rest + Page(Kinds.ONE, id, lookup)).ifEmpty { listOf(Page(Kinds.LIST)) }
     }
 
     val holder = rememberSaveableStateHolder()
@@ -204,19 +225,43 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val page = pages.last()
-        holder.SaveableStateProvider(page.key) {
+        if (visit != null && !app.people.canRead) {
+            ToolScreen(stringResource(R.string.app_name), visit.leave) { Access(hands) }
+        } else holder.SaveableStateProvider(page.key) {
             when (page.kind) {
                 Kinds.LIST -> ListPage(hands) { pages = pages + it }
-                Kinds.ONE -> OnePage(hands, page, { pages = pages + it }, ::close)
-                Kinds.EDIT -> EditPage(hands, page, ::close) { id, lookup ->
-                    // The contact is shown. Its number and key may be others than before.
-                    val rest = pages.dropLast(1).filter { it.kind != Kinds.ONE }
-                    pages = if (id == 0L) rest else rest + Page(Kinds.ONE, id, lookup)
+                Kinds.ONE -> OnePage(
+                    hands, page, { pages = pages + it },
+                    // If another app opened it, the list takes its place: "Undo" would be gone with the app
+                    onDeleted = { pages = pages.dropLast(1).ifEmpty { listOf(Page(Kinds.LIST)) } }, ::close,
+                )
+                Kinds.EDIT -> {
+                    val request = visit?.request
+                    // Somebody has the number already: the rest was meant for a new contact, not for this one
+                    val given = request?.fields.orEmpty().takeUnless { request is Request.ShowOrAdd && page.id != 0L }.orEmpty()
+                    EditPage(hands, page, given, ::close, ::saved)
                 }
                 Kinds.SETTINGS -> SettingsPage(hands, ::close)
+                Kinds.DUPLICATES -> DuplicatesPage(hands, { pages = pages + it }, ::close)
+                Kinds.CODE -> CodePage(page, ::close)
+                Kinds.FIND -> {
+                    val request = visit?.request
+                    if (request != null) {
+                        FindPage(request, ::close, if (request is Request.ShowOrAdd) ({ pages = listOf(Page(Kinds.EDIT)) }) else null) { id, lookup ->
+                            pages = listOf(Page(if (request is Request.Edit) Kinds.EDIT else Kinds.ONE, id, lookup))
+                        }
+                    }
+                }
+                Kinds.CHOOSE -> if (visit != null) {
+                    val isAdding = visit.request is Request.AddTo
+                    ChoosePage(hands, visit, if (isAdding) ({ pages = pages + Page(Kinds.EDIT) }) else null) {
+                        if (isAdding) pages = pages + Page(Kinds.EDIT, it.id, it.lookup) else visit.answer(answerFor(it.id, it.lookup), true)
+                    }
+                }
             }
         }
-        app.files.found?.let { ImportQuestion(it, { app.files.found = null }) { app.files.import(it) } }
+        // Not over the page of another app: what it asked for comes first. The app itself asks when it is opened.
+        if (visit == null) app.files.found?.let { ImportQuestion(it, { app.files.found = null }) { app.files.import(it) } }
         MessageBar(messages, Modifier.align(Alignment.BottomCenter))
     }
 }

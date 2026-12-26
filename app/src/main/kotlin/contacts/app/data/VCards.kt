@@ -95,12 +95,14 @@ fun cardBytes(card: VCard): ByteArray {
     return out.toByteArray()
 }
 
-fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
+// ownNames: false for a QR code. The cameras of phones don't read a line that begins with "item1.", so the number would be lost.
+fun toVCard(context: Context, card: Card, photo: ByteArray?, ownNames: Boolean = true): VCard {
     val result = VCard()
     var items = 0
 
     // A name of its own for a field: a second line that belongs to the same item
     fun label(property: VCardProperty, name: String) {
+        if (!ownNames) return
         val item = "item${++items}"
         property.group = item
         result.addExtendedProperty(LABEL, VObjectPropertyValues.escape(name)).group = item
@@ -316,7 +318,12 @@ private fun nameOf(card: VCard, companies: List<String>): Field? {
     }
     // Some files have only the whole name (Fossify Contacts, pull request 497). For a company that is no name.
     val whole = card.formattedName?.value.orEmpty().trim()
-    if (whole.isEmpty() || whole in companies) return null
+    return if (whole in companies) null else splitName(whole)
+}
+
+// null: there is none
+fun splitName(whole: String): Field? {
+    if (whole.isBlank()) return null
     val last = whole.substringAfterLast(' ', "")
     val first = if (last.isEmpty()) whole else whole.substringBeforeLast(' ').trim()
     return Field(Kind.NAME, listOf("", first, "", last, ""))

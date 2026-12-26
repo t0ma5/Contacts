@@ -32,6 +32,7 @@ class Person(
     val other: List<String>,
     // The entries it is made of, see Entry
     val entries: List<Long> = emptyList(),
+    val emails: List<String> = emptyList(),
 )
 
 class CantReadException : IOException("Android's contacts don't answer")
@@ -44,6 +45,7 @@ inline fun ContentResolver.rows(uri: Uri, columns: Array<String>, where: String?
 fun readPeople(resolver: ContentResolver): List<Person> {
     val numbers = HashMap<Long, MutableList<String>>()
     val other = HashMap<Long, MutableList<String>>()
+    val emails = HashMap<Long, MutableList<String>>()
     resolver.rows(
         Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.MIMETYPE, Data.DATA1),
         "${Data.MIMETYPE} IN (?,?,?,?)", arrayOf(Phone.CONTENT_ITEM_TYPE, Email.CONTENT_ITEM_TYPE, Organization.CONTENT_ITEM_TYPE, Nickname.CONTENT_ITEM_TYPE),
@@ -53,6 +55,7 @@ fun readPeople(resolver: ContentResolver): List<Person> {
         if (!value.isNullOrBlank()) {
             val list = (if (it.getString(1) == Phone.CONTENT_ITEM_TYPE) numbers else other).getOrPut(it.getLong(0)) { ArrayList(2) }
             if (value !in list) list += value
+            if (it.getString(1) == Email.CONTENT_ITEM_TYPE) emails.getOrPut(it.getLong(0)) { ArrayList(1) } += value
         }
     }
     val entries = HashMap<Long, MutableList<Long>>()
@@ -68,7 +71,7 @@ fun readPeople(resolver: ContentResolver): List<Person> {
         val name = it.getString(2).orEmpty()
         people += Person(
             id, it.getString(1).orEmpty(), name, it.getString(3) ?: name, it.getInt(4) != 0, it.getString(5),
-            numbers[id].orEmpty(), other[id].orEmpty(), entries[id].orEmpty(),
+            numbers[id].orEmpty(), other[id].orEmpty(), entries[id].orEmpty(), emails[id].orEmpty(),
         )
     }
     return people

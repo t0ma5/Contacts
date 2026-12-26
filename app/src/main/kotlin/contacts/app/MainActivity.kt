@@ -52,10 +52,10 @@ class MainActivity : ComponentActivity() {
         // Not a path: another app could point to files that only this app may read
         if (uri?.scheme == ContentResolver.SCHEME_CONTENT) file = uri
     }
+}
 
-    private fun setBars(light: Boolean) {
-        val transparent = Color.TRANSPARENT
-        val style = if (light) SystemBarStyle.light(transparent, transparent) else SystemBarStyle.dark(transparent)
-        enableEdgeToEdge(style, style)
-    }
+fun ComponentActivity.setBars(light: Boolean) {
+    val transparent = Color.TRANSPARENT
+    val style = if (light) SystemBarStyle.light(transparent, transparent) else SystemBarStyle.dark(transparent)
+    enableEdgeToEdge(style, style)
 }

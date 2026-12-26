@@ -11,6 +11,7 @@ import contacts.app.data.Day
 import contacts.app.data.Field
 import contacts.app.data.Kind
 import contacts.app.data.editable
+import contacts.app.data.withNew
 
 // One field in the editor. parts: a date is typed as day, month and year, everything else as it is saved.
 data class Line(val key: Int, val field: Field, val parts: List<String>, val isDate: Boolean) {
@@ -74,10 +75,12 @@ class Draft(val before: List<Field>, val entries: List<Long>, start: List<Line>,
     }
 
     companion object {
-        // card: null = a new contact
-        fun of(card: Card?): Draft {
+        // card: null = a new contact. given: what another app wants to add.
+        fun of(card: Card?, given: List<Field> = emptyList()): Draft {
             val before = card?.editable().orEmpty().filterNot { it.isEmpty }
-            val shown = ArrayList(before)
+            // Compared with everything, also with what can't be changed
+            val there = before + card?.fields.orEmpty()
+            val shown = ArrayList(before + there.withNew(given).drop(there.size))
             // What most people type is there from the start
             if (shown.none { it.kind == Kind.NAME }) shown.add(0, Field.empty(Kind.NAME))
             if (shown.none { it.kind == Kind.PHONE }) shown += Field.empty(Kind.PHONE)

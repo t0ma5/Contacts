@@ -63,6 +63,7 @@ import contacts.app.data.Place
 import contacts.app.data.contactWith
 import contacts.app.data.findContact
 import contacts.app.data.newPlace
+import contacts.app.data.noPlaceFor
 import contacts.app.data.placeName
 import contacts.app.data.readCards
 import contacts.app.data.readPhoto
@@ -99,9 +100,9 @@ private suspend fun readStart(context: Context, page: Page, known: List<Long>?):
     }
 }
 
-// onSaved: number and key of the contact
+// given: what another app wants to add. onSaved: number and key of the contact.
 @Composable
-fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, String) -> Unit) {
+fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, onSaved: (Long, String) -> Unit) {
     val app = hands.app
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -122,7 +123,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
             return@LaunchedEffect
         }
         start = now
-        if (draft == null) draft = Draft.of(now.card)
+        if (draft == null) draft = Draft.of(now.card, given)
     }
 
     fun leave() {
@@ -132,7 +133,10 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
 
     fun close() {
         if (isSaving) return
-        if (draft?.isChanged == true) askLeave = true else leave()
+        val now = draft
+        // What came from another app and was not touched is no loss
+        val isAsGiven = given.isNotEmpty() && now != null && now.photo == null && !now.noPhoto && now.fields == Draft.of(start?.card, given).fields
+        if (now?.isChanged == true && !isAsGiven) askLeave = true else leave()
     }
 
     fun save() {
@@ -147,7 +151,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
             return
         }
         if (card != null && !now.isChanged) {
-            leave()
+            onSaved(card.id, card.lookup)
             return
         }
         isSaving = true
@@ -211,6 +215,9 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
         if (now != null && from != null) {
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (from.place.online && from.card?.home == null) OnlineNotice(hands, from.placeName)
+                // Not dropped without a word: the other app may have sent a note that matters
+                val left = remember(from.card, given) { from.card?.fields.orEmpty().noPlaceFor(given) }
+                if (left.isNotEmpty()) Notice(stringResource(R.string.not_added, left.map { stringResource(it.title) }.joinToString(", ")))
                 Column(Modifier.page().padding(horizontal = SidePadding).padding(top = 12.dp, bottom = 32.dp), Arrangement.spacedBy(16.dp)) {
                     PhotoLine(now, from) {
                         try {

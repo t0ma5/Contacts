@@ -52,6 +52,48 @@
     <string name="account_name">%1$s, %2$s</string>
     <string name="cant_share">The contacts could not be shared</string>
 
+    <!-- Duplicates -->
+    <string name="duplicates">Duplicates</string>
+    <string name="no_duplicates">No duplicates found</string>
+    <string name="same_name">Same name</string>
+    <string name="same_number">Same number</string>
+    <string name="same_email">Same e-mail</string>
+    <string name="join">Join</string>
+    <string name="not_same">Not the same</string>
+    <string name="join_label">Join %1$s and %2$s</string>
+    <string name="not_same_label">%1$s and %2$s are not the same</string>
+    <string name="joined">The contacts are joined</string>
+    <string name="kept_apart">They stay separate and are not shown here any more</string>
+    <string name="separate">Separate</string>
+    <string name="separate_title">Separate this contact?</string>
+    <string name="separate_text">The contacts that were joined are separate again. Nothing is deleted.</string>
+    <plurals name="separated">
+        <item quantity="one">Separated into %,d contact</item>
+        <item quantity="other">Separated into %,d contacts</item>
+    </plurals>
+
+    <!-- QR code -->
+    <string name="code">QR code</string>
+    <string name="code_label">QR code of %1$s</string>
+    <string name="code_note">Another phone can add this contact with its camera. The code has the name, numbers, e-mails and addresses, nothing else.</string>
+    <string name="code_empty">Nothing for a code</string>
+    <plurals name="code_left_out">
+        <item quantity="one">%,d detail doesn\'t fit in the code</item>
+        <item quantity="other">%,d details don\'t fit in the code</item>
+    </plurals>
+
+    <!-- For other apps -->
+    <string name="choose_contact">Choose a contact</string>
+    <string name="add_to_contacts">Add to contacts</string>
+    <string name="new_contact_note">Not one of those below</string>
+    <string name="nobody_with_number">No contact has a number</string>
+    <string name="nobody_with_email">No contact has an e-mail</string>
+    <string name="contact_no_number">This contact has no number</string>
+    <string name="contact_no_email">This contact has no e-mail</string>
+    <string name="contact_no_address">This contact has no address</string>
+    <string name="not_added">Not added, because the contact has one already: %1$s</string>
+    <string name="contact_gone">This contact is not here any more.</string>
+
     <!-- Deleting -->
     <plurals name="deleted">
         <item quantity="one">%,d contact deleted</item>
@@ -231,5 +273,5 @@
     <string name="no_browser">No browser found. The address is %s</string>
     <string name="licences">Licences</string>
     <string name="licences_note">This app and the work of others in it</string>
-    <string name="licences_text">Contacts: AGPL-3.0\n\nImport and export after Fossify Contacts: GPL-3.0\n\nez-vcard and vinnie by Michael Angstadt: BSD, MIT\n\nThe font Montserrat: SIL Open Font License\n\nThe mark of GitHub, from Octicons: MIT\n\nAndroidX and Kotlin: Apache-2.0</string>
+    <string name="licences_text">Contacts: AGPL-3.0\n\nImport and export after Fossify Contacts: GPL-3.0\n\nez-vcard and vinnie by Michael Angstadt: BSD, MIT\n\nThe font Montserrat: SIL Open Font License\n\nThe mark of GitHub, from Octicons: MIT\n\nAndroidX, Kotlin and ZXing: Apache-2.0</string>
 </resources>

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,9 +51,13 @@ import contacts.app.data.Kind
 import contacts.app.data.TITLE
 import contacts.app.data.contactWith
 import contacts.app.data.findContact
+import contacts.app.data.partsOf
 import contacts.app.data.placeName
 import contacts.app.data.readCards
+import contacts.app.data.readLinks
 import contacts.app.data.readPhoto
+import contacts.app.data.separate
+import contacts.app.data.takeBack
 import contacts.app.data.typeName
 import contacts.app.data.visible
 import kotlinx.coroutines.CancellationException
@@ -64,7 +69,8 @@ import kotlinx.coroutines.withContext
 private sealed interface Reading {
     object Gone : Reading
     object Failed : Reading
-    class Done(val card: Card, val photo: ImageBitmap?, val places: List<String>) : Reading
+    // parts: what it would be separated into, see partsOf. Empty: nothing was joined by hand.
+    class Done(val card: Card, val photo: ImageBitmap?, val places: List<String>, val parts: List<List<Long>>) : Reading
 }
 
 // known: the entries of the contact that is open. If they are gone, another one with the same name must not take its place.
@@ -74,7 +80,7 @@ private suspend fun readOne(context: Context, page: Page, known: List<Long>?): R
             ?: return@withContext Reading.Gone
         val card = readCards(context, listOf(id)).firstOrNull() ?: return@withContext Reading.Gone
         val photo = if (card.hasPhoto) readPhoto(context.contentResolver, id)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
-        Reading.Done(card, photo?.asImageBitmap(), card.entries.map { placeName(context, it.account) }.distinct())
+        Reading.Done(card, photo?.asImageBitmap(), card.entries.map { placeName(context, it.account) }.distinct(), partsOfCard(context, card))
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -82,8 +88,22 @@ private suspend fun readOne(context: Context, page: Page, known: List<Long>?): R
     }
 }
 
+private fun partsOfCard(context: Context, card: Card): List<List<Long>> {
+    val entries = card.entries.map { it.id }
+    if (entries.size < 2) return emptyList()
+    val together = try {
+        readLinks(context.contentResolver).together
+    } catch (e: RuntimeException) {
+        // The contact can be shown without them
+        Log.w("Contacts", "Can't read the links", e)
+        emptySet()
+    }
+    return partsOf(entries, together)
+}
+
+// onDeleted: the page must go, but "Undo" must stay
 @Composable
-fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit) {
+fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Unit, onClose: () -> Unit) {
     val app = hands.app
     val context = LocalContext.current
     var found by remember { mutableStateOf<Reading?>(null) }
@@ -94,6 +114,41 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit)
         if (now == Reading.Gone) onClose() else found = now
     }
     val done = found as? Reading.Done
+    var askSeparate by remember { mutableStateOf(false) }
+
+    // In the scope of the app: it is done also if the page is left now. null: it didn't work.
+    suspend fun <T> write(change: () -> T?): T? {
+        val done = withContext(Dispatchers.IO) {
+            try {
+                change()
+            } catch (e: Exception) {
+                Log.w("Contacts", "Not separated or joined again", e)
+                null
+            }
+        }
+        app.people.read()
+        if (done == null) hands.messages.show(app.getString(R.string.not_saved))
+        return done
+    }
+
+    fun apart(parts: List<List<Long>>) {
+        askSeparate = false
+        app.scope.launch {
+            val done = write { separate(context.contentResolver, parts) } ?: return@launch
+            hands.messages.show(
+                app.resources.getQuantityString(R.plurals.separated, done.contacts, done.contacts),
+                undo = {
+                    app.scope.launch {
+                        write {
+                            takeBack(context.contentResolver, done)
+                            true
+                        }
+                    }
+                },
+            )
+        }
+    }
+
     ToolScreen(stringResource(R.string.contact), onClose, {
         if (done != null) {
             val card = done.card
@@ -104,10 +159,12 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit)
             )
             IconAction(R.drawable.ic_edit, stringResource(R.string.edit), { open(Page(Kinds.EDIT, card.id, card.lookup)) })
             MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
-                listOf(
+                listOfNotNull(
                     Choice(R.string.share) { hands.share(listOf(card.id), card.name) },
+                    Choice(R.string.code) { open(Page(Kinds.CODE, card.id, card.lookup)) },
+                    if (done.parts.size < 2) null else Choice(R.string.separate) { askSeparate = true },
                     Choice(R.string.delete) {
-                        onClose()
+                        onDeleted()
                         hands.delete(listOf(card.id to card.entries.map { it.id }))
                     },
                 )
@@ -118,6 +175,12 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit)
             done != null -> Whole(hands, done)
             found == Reading.Failed -> FailedPage(stringResource(R.string.cant_read), Action(stringResource(R.string.again)) { tries++ })
         }
+    }
+    if (askSeparate && done != null) {
+        Question(
+            stringResource(R.string.separate_title), stringResource(R.string.separate_text),
+            stringResource(R.string.separate), { askSeparate = false }, { apart(done.parts) },
+        )
     }
 }
 

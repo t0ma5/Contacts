@@ -13,6 +13,7 @@ import android.view.inspector.WindowInspector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -78,7 +79,7 @@ class ScreenTest {
     private fun waitForText(text: String) = waitFor { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     private fun ready(count: Int = 42) = waitFor { app.people.rows?.size == count }
     private fun press(label: String) = rule.onNodeWithContentDescription(label).performClick()
-    private fun field(label: String) = rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and hasSetTextAction())
+    private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
 
     private fun picture(name: String): Bitmap {
         rule.waitForIdle()
@@ -244,6 +245,87 @@ class ScreenTest {
         rule.onNodeWithText("Undo").performClick()
         waitForText("News")
         rule.onNodeWithText("Anna Virtanen").assertExists()
+    }
+
+    private fun openDuplicates() {
+        // Joins by the number, although it is written differently
+        fake.add("Anna", "V", "+358 40 123 4567")
+        rule.runOnUiThread { app.people.refresh() }
+        ready(43)
+        press("Menu")
+        rule.onNodeWithText("Duplicates").performClick()
+        waitForText("Same number")
+    }
+
+    @Test
+    fun joinAndUndo() {
+        openDuplicates()
+        picture("duplicates")
+        // A screen reader tells which pair a button belongs to
+        rule.onNode(hasContentDescription("Join Anna V", substring = true) and hasClickAction()).assertExists()
+        rule.onNode(hasContentDescription("are not the same", substring = true) and hasClickAction()).assertExists()
+        rule.onNode(hasText("Join") and hasClickAction()).performClick()
+        ready(42)
+        waitForText("No duplicates found")
+        rule.onNodeWithText("Undo").performClick()
+        ready(43)
+        // They can be joined after all
+        waitForText("Same number")
+        assertEquals(0, fake.count("aggregation_exceptions"))
+    }
+
+    @Test
+    fun notTheSame() {
+        openDuplicates()
+        rule.onNode(hasText("Not the same") and hasClickAction()).performClick()
+        waitForText("No duplicates found")
+        assertEquals(43, fake.count("contacts"))
+        assertEquals(1, fake.count("aggregation_exceptions", "type = 2"))
+    }
+
+    @Test
+    fun separateOnThePageOfTheContact() {
+        openDuplicates()
+        rule.onNode(hasText("Join") and hasClickAction()).performClick()
+        ready(42)
+        press("Back")
+        rule.onNode(hasText("Anna", substring = true) and hasClickAction()).performClick()
+        waitForText("Kept in")
+        press("Menu")
+        rule.onNodeWithText("Separate").performClick()
+        waitForText("Separate this contact?")
+        picture("separate")
+        rule.onNode(hasText("Separate") and hasClickAction()).performClick()
+        ready(43)
+        waitForText("Separated into 2 contacts")
+        assertEquals(0, fake.count("aggregation_exceptions"))
+        rule.onNodeWithText("Undo").performClick()
+        ready(42)
+        assertEquals(1, fake.count("aggregation_exceptions", "type = 1"))
+    }
+
+    // What Android put together by itself would be together again at once
+    @Test
+    fun nothingToSeparateWithoutAJoin() {
+        fake.add("Anna", "Virtanen", "040 123 4567", account = "cloud", with = 1)
+        rule.runOnUiThread { app.people.refresh() }
+        ready()
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Kept in")
+        press("Menu")
+        rule.onNodeWithText("Delete").assertExists()
+        rule.onNodeWithText("Separate").assertDoesNotExist()
+    }
+
+    @Test
+    fun showsACode() {
+        ready()
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Kept in")
+        press("Menu")
+        rule.onNodeWithText("QR code").performClick()
+        waitFor { rule.onAllNodes(hasContentDescription("QR code of Anna Virtanen")).fetchSemanticsNodes().isNotEmpty() }
+        picture("code")
     }
 
     @Test

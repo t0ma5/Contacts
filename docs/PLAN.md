@@ -5,8 +5,8 @@ English only, dark by default. No internet permission, no Google Play services, 
 
 A step is done when its tests are green. Nothing is built, locally or on GitHub, before the owner says so.
 
-**27 December 2026:** steps 1, 2, 3 and 5 are written and their tests are green on GitHub, but the app has not run on a real phone yet.
-Step 4 waits (owner, 26 December 2026). Steps 6 to 8 are open.
+**27 December 2026:** steps 1, 2, 3 and 5 are done. Import and export work on the owner's phone, the rest was not tried there yet.
+Steps 6 and 7 are written, but not built or tested yet. Step 4 waits (owner, 26 December 2026).
 
 ## Decided by the owner, 26 December 2026
 
@@ -39,7 +39,7 @@ After step 3 it can replace a contacts app for daily use. It should be tried on 
 | Duplicates | Pairs with the same number, e-mail or name, "Join" for each, "Not the same" to hide it |
 | Settings | Sort by first or last name, show name as first-last or last-first, numbers in the list, light theme, backup, new contacts go to, import, export, licences, source |
 
-Main menu: Select, Import, Export, Settings, later Duplicates.
+Main menu: Select, Import, Export, Duplicates, Settings.
 
 ## How the hard parts work
 
@@ -65,6 +65,21 @@ Deleting and adding again would be simpler, but links to other apps would be los
 
 **Joining duplicates** uses Android's own link between entries (`AggregationExceptions`). Nothing is deleted, and "Separate" takes it back.
 The catch: contacts.google.com still shows two if both are in the Google account.
+"Not the same" is such a link too, the one for "keep separate", so the app keeps no list of its own. "Separate" goes back to the contacts
+that were joined by hand, and is in the menu only if there is such a link. What Android had put together by itself, such as the entry of
+WhatsApp, stays: Android would put it back at once. Joining, "Not the same" and "Separate" can be undone, and "Undo" writes back exactly
+the links that were there. They work on the contacts as they are at that moment, not as the page read them. If Android doesn't carry out
+a join, the links are taken back. After separating no link stays unless Android would join them again by itself, so the two can be offered
+as duplicates again. Android can't tell a join by hand from the link this app makes when something is added to a contact that only another
+app may change: such a contact can be separated too.
+A number that more than 8 contacts have is the one of a company, not of a person.
+
+**Requests of other apps** come to a page with a task of its own (`OutsideActivity`), so they never disturb something half typed. Nothing is
+saved before the user presses "Save". An app that lets the user choose a contact may read that one, not the others.
+Texts from other apps are cut to 500 characters, a note to 5,000. A note, work or nickname is never put in place of one that the contact
+has: the edit page says what was not added. "Who has this number?" (`SHOW_OR_CREATE_CONTACT`) shows the contact, or a new one with the
+number in it. Not taken: the phonetic name, as the app has no field for it, and choosing a contact as a file (`GET_CONTENT`), which would
+list this app in every file chooser. A file that waits for "Import?" is asked about in the app itself, not over the page of another app.
 
 **vCard** with ez-vcard. Written as version 3.0, because more apps read it than 4.0.
 Fields the app can't keep are counted and told after the import, never dropped silently. The same file imported twice doesn't
@@ -82,6 +97,8 @@ encrypted: "Everyone who has the file can read it."
 **Groups** have no pages before step 4, but they are not lost: the contact page names them, and export, backup and import keep them.
 
 **QR code** holds name, numbers, e-mails and address, without photo and note, as a code gets unreadable otherwise.
+It has at most 800 bytes. What doesn't fit is left out from the end, and the page says so. A number with a name of its own
+("Boat") is written without that name: cameras don't read the line that a file uses for it.
 
 ## Technology
 

@@ -155,6 +155,7 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
                         if (shown.isEmpty()) null else Choice(R.string.select) { chosen = LongArray(0) },
                         if (!people.canRead) null else Choice(R.string.import_file) { hands.import() },
                         if (people.rows.isNullOrEmpty()) null else Choice(R.string.export) { hands.export(null) },
+                        if (people.rows.isNullOrEmpty()) null else Choice(R.string.duplicates) { open(Page(Kinds.DUPLICATES)) },
                         Choice(R.string.settings) { open(Page(Kinds.SETTINGS)) },
                     )
                 }
@@ -215,7 +216,7 @@ suspend fun setStars(hands: Hands, ids: List<Long>, on: Boolean) {
 
 // Nothing for the first moment: most phones are faster
 @Composable
-private fun Later(content: @Composable () -> Unit) {
+fun Later(content: @Composable () -> Unit) {
     var isTime by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(500)
@@ -225,7 +226,7 @@ private fun Later(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Access(hands: Hands) {
+fun Access(hands: Hands) {
     val settings = hands.app.settings
     val activity = LocalActivity.current
     fun wantsReason() = activity?.shouldShowRequestPermissionRationale(READ_CONTACTS) == true
@@ -261,8 +262,9 @@ private fun Access(hands: Hands) {
     )
 }
 
+// onLongClick: null if nothing can be selected
 @Composable
-private fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Set<Long>?, onClick: (PersonLine) -> Unit, onLongClick: (PersonLine) -> Unit) {
+fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Set<Long>?, onClick: (PersonLine) -> Unit, onLongClick: ((PersonLine) -> Unit)?) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val settings = hands.app.settings
@@ -294,7 +296,7 @@ private fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, ch
                 items(group, { it.person.id }, { "person" }) { line ->
                     PersonRow(
                         line, if (settings.showLastFirst) line.person.nameLast else line.person.name, found,
-                        settings.showNumbers, hands.app.people.changes, chosen?.contains(line.person.id), { onClick(line) }, { onLongClick(line) },
+                        settings.showNumbers, hands.app.people.changes, chosen?.contains(line.person.id), { onClick(line) }, onLongClick?.let { { it(line) } },
                     )
                 }
             }
@@ -307,14 +309,14 @@ private fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, ch
 
 @Composable
 private fun PersonRow(
-    line: PersonLine, name: String, found: String, withNumber: Boolean, version: Int, isChosen: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit,
+    line: PersonLine, name: String, found: String, withNumber: Boolean, version: Int, isChosen: Boolean?, onClick: () -> Unit, onLongClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val person = line.person
     Column(
         Modifier
             .page()
-            .combinedClickable(onLongClickLabel = stringResource(R.string.select), onLongClick = onLongClick, onClick = onClick)
+            .combinedClickable(onLongClickLabel = if (onLongClick == null) null else stringResource(R.string.select), onLongClick = onLongClick, onClick = onClick)
             .semantics { if (isChosen != null) selected = isChosen },
     ) {
         HorizontalDivider(Modifier.padding(horizontal = SidePadding), color = colors.outlineVariant)
