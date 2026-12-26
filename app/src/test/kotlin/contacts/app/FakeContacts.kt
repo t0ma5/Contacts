@@ -305,7 +305,7 @@ class FakeContacts : ContentProvider() {
                 path[1] == "postals" -> if (path.size > 2) StructuredPostal.CONTENT_ITEM_TYPE else StructuredPostal.CONTENT_TYPE
                 else -> texts("SELECT mimetype FROM rows WHERE _id = ${path[1].toLong()}").firstOrNull()
             }
-            "phone_lookup" -> PhoneLookup.CONTENT_TYPE
+            "phone_lookup" -> "vnd.android.cursor.dir/phone_lookup"
             "aggregation_exceptions" -> AggregationExceptions.CONTENT_TYPE
             else -> null
         }
