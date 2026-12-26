@@ -82,7 +82,11 @@ class People(private val context: Context, scope: CoroutineScope, private val se
     }
 
     // Also called by those who changed something and want it to be seen before they go on
-    suspend fun read(): Unit = one.withLock {
+    suspend fun read() {
+        one.withLock { readNow() }
+    }
+
+    private suspend fun readNow() {
         val last = settings.sortByLast
         val found = withContext(Dispatchers.IO) {
             try {

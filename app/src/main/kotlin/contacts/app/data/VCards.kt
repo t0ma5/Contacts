@@ -187,8 +187,6 @@ fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
     return result
 }
 
-private fun oneLine(text: String) = text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
-
 private fun isPng(bytes: ByteArray) = bytes.size > 4 && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
 
 // Kotlin takes only five apart by itself

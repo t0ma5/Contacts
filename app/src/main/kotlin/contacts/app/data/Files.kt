@@ -109,7 +109,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
     fun look(uri: Uri) = start(R.string.cant_read_file) {
         found = null
         val result = withContext(Dispatchers.IO) {
-            val here = Known(readCards(context))
+            val here = Known(context, readCards(context))
             var total = 0
             var known = 0
             var leftOut = 0
@@ -145,7 +145,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             var failed = 0
             try {
                 withContext(Dispatchers.IO) {
-                    val here = Known(readCards(context))
+                    val here = Known(context, readCards(context))
                     val place = newPlace(context)
                     val groups by lazy(LazyThreadSafetyMode.NONE) { GroupFinder(context, place.account) }
                     eachIn(file.uri) { contact ->
@@ -215,6 +215,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                     val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No file")
                     out.buffered().use { write(it, ids, now) }
                 }
+                if (written.done == 0 && written.failed > 0) throw IOException("No contact could be written")
                 complete = true
                 news.trySend(
                     if (written.failed == 0) count(R.plurals.exported, written.done)
@@ -225,7 +226,17 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             }
         }
         // Android made an empty file already when its place was chosen
-        if (!began) scope.launch(Dispatchers.IO) { removeHalf(uri) }
+        if (!began) scope.launch(Dispatchers.IO) { if (isEmpty(uri)) removeHalf(uri) }
+    }
+
+    // Only if the storage app says so: the user may have chosen an older file, and that one must stay
+    private fun isEmpty(uri: Uri): Boolean {
+        try {
+            context.contentResolver.rows(uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE)) { return !it.isNull(0) && it.getLong(0) == 0L }
+        } catch (e: Exception) {
+            Log.w("Contacts", "Size not known", e)
+        }
+        return false
     }
 
     // Half a file looks like a whole one

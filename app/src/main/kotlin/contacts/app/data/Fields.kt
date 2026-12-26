@@ -36,15 +36,16 @@ private fun plainNumber(number: String): String {
 // The end of a number is the same with and without the code of the country
 private const val NUMBER_END = 9
 
-private fun sameNumber(one: String, other: String): Boolean {
-    val a = plainNumber(one)
-    val b = plainNumber(other)
+// Both as plainNumber gives them
+private fun sameNumber(a: String, b: String): Boolean {
     if (a == b) return true
     // Both tell their country: then they differ
     if (a.startsWith("+") && b.startsWith("+")) return false
     val endA = digitsOf(a).takeLast(NUMBER_END)
     return endA.length == NUMBER_END && endA == digitsOf(b).takeLast(NUMBER_END)
 }
+
+fun oneLine(text: String) = text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
 
 private fun Field.words() = fold(values.filter { it.isNotBlank() }.joinToString(" ") { it.trim() })
 
@@ -82,8 +83,10 @@ fun Card.editable(): List<Field> {
 }
 
 // To see whether a contact from a file is here already: it is if nothing in it would be new
-class Known(cards: List<Card>) {
-    private class Contact(val fields: List<Field>, val hasPhoto: Boolean)
+class Known(private val context: Context, cards: List<Card>) {
+    // Made ready once: many contacts can have the same name, or none
+    private class Part(val kind: Kind, val text: String, val type: String)
+    private class Contact(val parts: List<Part>, val hasPhoto: Boolean)
 
     private val byName = HashMap<String, MutableList<Contact>>()
 
@@ -94,18 +97,28 @@ class Known(cards: List<Card>) {
     private fun nameOf(fields: List<Field>) = fields.find { it.kind == Kind.NAME }?.words().orEmpty()
 
     // The types of numbers and addresses differ from app to app. For a date or a person they are what it is about.
-    private fun covers(here: Field, new: Field): Boolean = here.kind == new.kind && when (new.kind) {
-        Kind.PHONE -> sameNumber(here.value, new.value)
-        Kind.DATE, Kind.RELATION, Kind.MESSENGER -> here.words() == new.words() && here.type == new.type && here.label.equals(new.label, ignoreCase = true)
-        else -> here.words() == new.words()
+    // By their name, because that is what a file has: an old "ICQ" comes back as a name of its own.
+    private fun parts(fields: List<Field>) = fields.filter { it.kind != Kind.NAME }.map {
+        val hasMeaning = it.kind == Kind.DATE || it.kind == Kind.RELATION || it.kind == Kind.MESSENGER
+        Part(
+            it.kind,
+            if (it.kind == Kind.PHONE) plainNumber(it.value) else it.words(),
+            if (hasMeaning) fold(oneLine(typeName(context, it)).trim()) else "",
+        )
     }
+
+    private fun covers(here: Part, new: Part) = here.kind == new.kind && here.type == new.type &&
+        if (new.kind == Kind.PHONE) sameNumber(here.text, new.text) else here.text == new.text
 
     fun add(fields: List<Field>, hasPhoto: Boolean) {
-        byName.getOrPut(nameOf(fields)) { ArrayList(1) } += Contact(fields, hasPhoto)
+        byName.getOrPut(nameOf(fields)) { ArrayList(1) } += Contact(parts(fields), hasPhoto)
     }
 
-    fun has(contact: Incoming): Boolean = byName[nameOf(contact.fields)].orEmpty().any { here ->
-        (contact.photo == null || here.hasPhoto) &&
-            contact.fields.all { new -> new.kind == Kind.NAME || here.fields.any { covers(it, new) } }
+    fun has(contact: Incoming): Boolean {
+        val there = byName[nameOf(contact.fields)] ?: return false
+        val parts = parts(contact.fields)
+        return there.any { here ->
+            (contact.photo == null || here.hasPhoto) && parts.all { new -> here.parts.any { covers(it, new) } }
+        }
     }
 }

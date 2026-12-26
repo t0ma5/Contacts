@@ -232,14 +232,18 @@ private fun Access(hands: Hands) {
     fun wantsReason() = activity?.shouldShowRequestPermissionRationale(READ_CONTACTS) == true
     var isBlocked by remember { mutableStateOf(settings.deniedAccess && !wantsReason()) }
     var askedAt by remember { mutableLongStateOf(0) }
+    var hadReason by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { answers ->
+        // Android was interrupted: that says nothing
+        if (answers.isEmpty()) return@rememberLauncherForActivityResult
         val isDenied = answers.values.any { !it }
         // Faster than anybody can answer: Android didn't ask, for example because access was taken away in its settings
         val notAsked = isDenied && SystemClock.elapsedRealtime() - askedAt < 300
         // After the first "Don't allow" Android wants a reason shown, after the second one it doesn't ask any more.
         // If the question was only closed, nothing changes, and it can be asked again.
-        isBlocked = isDenied && !wantsReason() && (settings.deniedAccess || notAsked)
-        settings.deniedAccess = isDenied && (settings.deniedAccess || notAsked || wantsReason())
+        val deniedBefore = settings.deniedAccess || hadReason || notAsked
+        isBlocked = isDenied && !wantsReason() && deniedBefore
+        settings.deniedAccess = isDenied && (deniedBefore || wantsReason())
         hands.app.people.refresh()
     }
     FailedPage(
@@ -251,6 +255,7 @@ private fun Access(hands: Hands) {
         } else {
             Action(stringResource(R.string.allow)) {
                 askedAt = SystemClock.elapsedRealtime()
+                hadReason = wantsReason()
                 ask.launch(arrayOf(READ_CONTACTS, WRITE_CONTACTS))
             }
         },

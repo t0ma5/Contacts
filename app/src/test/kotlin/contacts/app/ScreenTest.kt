@@ -74,15 +74,16 @@ class ScreenTest {
     private fun press(label: String) = rule.onNodeWithContentDescription(label).performClick()
     private fun field(label: String) = rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and hasSetTextAction())
 
-    private fun picture(name: String) {
+    private fun picture(name: String): Bitmap {
         rule.waitForIdle()
         val file = File(System.getProperty("screenshots")!!, "$name.png").apply { parentFile!!.mkdirs() }
-        rule.runOnUiThread {
+        return rule.runOnUiThread<Bitmap> {
             // The window in front, for example a menu
             val view = WindowInspector.getGlobalWindowViews().last { it.width > 0 && it.height > 0 }
             val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(image))
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            image
         }
     }
 
@@ -105,6 +106,18 @@ class ScreenTest {
         assertEquals(Intent.ACTION_DIAL, opened.action)
         press("Back")
         rule.onNodeWithText("Matti Korhonen").assertExists()
+    }
+
+    // Material draws icons in black if the theme doesn't say otherwise
+    @Test
+    fun iconsCanBeSeenOnTheDarkBar() {
+        ready()
+        val area = rule.onNodeWithContentDescription("Menu").fetchSemanticsNode().boundsInRoot
+        val image = picture("icons-dark")
+        val isBright = (area.left.toInt() until area.right.toInt()).any { x ->
+            (area.top.toInt() until area.bottom.toInt()).any { y -> android.graphics.Color.red(image.getPixel(x, y)) > 200 }
+        }
+        assertTrue(isBright)
     }
 
     @Test

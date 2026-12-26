@@ -170,7 +170,7 @@ class VCardTest {
 
     @Test
     fun knownOnlyIfNothingIsNew() {
-        val known = Known(listOf(card(Field(Kind.NAME, listOf("", "Anna", "", "Virtanen", "")), Field(Kind.PHONE, listOf("+358401234567")))))
+        val known = Known(context, listOf(card(Field(Kind.NAME, listOf("", "Anna", "", "Virtanen", "")), Field(Kind.PHONE, listOf("+358401234567")))))
         assertTrue(known.has(file("N:Virtanen;Anna;;;", "TEL:040 123 4567")))
         assertFalse(known.has(file("N:Virtanen;Anna;;;", "TEL:040 123 4567", "NOTE:New")))
         assertFalse(known.has(file("N:Virtanen;Antti;;;", "TEL:040 123 4567")))
@@ -178,9 +178,27 @@ class VCardTest {
         assertFalse(known.has(file("N:Virtanen;Anna;;;", "TEL:+46 40 123 4567")))
     }
 
+    // A backup that is imported on the same phone must not make anybody twice, whatever old types are in there
+    @Test
+    fun ownFileIsKnown() {
+        val fields = listOf(
+            Field(Kind.MESSENGER, listOf("123"), 6),
+            Field(Kind.MESSENGER, listOf("anna"), 5),
+            Field(Kind.MESSENGER, listOf("anna"), -1),
+            Field(Kind.MESSENGER, listOf("anna"), -1, " My\nchat "),
+            Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_CUSTOM),
+            Field(Kind.RELATION, listOf("Liisa"), Relation.TYPE_CUSTOM),
+            Field(Kind.RELATION, listOf("Matti"), Relation.TYPE_CUSTOM, "Friend"),
+        )
+        for (field in fields) {
+            val card = card(field, name = "")
+            assertTrue(field.toString(), Known(context, listOf(card)).has(read(text(card))))
+        }
+    }
+
     @Test
     fun anniversaryIsNoBirthday() {
-        val known = Known(listOf(card(Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_ANNIVERSARY), name = "")))
+        val known = Known(context, listOf(card(Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_ANNIVERSARY), name = "")))
         assertFalse(known.has(file("ORG:", "BDAY:2001-05-06")))
     }
 }
