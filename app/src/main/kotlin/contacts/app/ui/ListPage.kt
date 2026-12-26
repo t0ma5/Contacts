@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -346,16 +347,21 @@ private fun reason(line: PersonLine, found: String): String? {
         ?: if (digits.isEmpty()) null else line.person.numbers.filterIndexed { i, _ -> digits in line.digits[i] }.firstOrNull()
 }
 
-// What was found is marked. Not if folding changed the length: the places would be wrong.
+// What was found is bright, the words around it are quiet. Without a match the text stays as it is: a contact that was
+// found by its number must not look switched off. Also if folding changed the length: the places would be wrong.
 @Composable
 private fun marked(text: String, found: String): AnnotatedString {
-    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
-    return remember(text, found, color) {
+    val bright = MaterialTheme.colorScheme.onSurface
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    return remember(text, found, bright, quiet) {
         val folded = fold(text)
         val at = if (found.isEmpty() || folded.length != text.length) -1 else folded.indexOf(found)
         buildAnnotatedString {
             append(text)
-            if (at >= 0) addStyle(SpanStyle(background = color), at, at + found.length)
+            if (at >= 0) {
+                addStyle(SpanStyle(color = quiet), 0, text.length)
+                addStyle(SpanStyle(color = bright, fontWeight = FontWeight.Medium), at, at + found.length)
+            }
         }
     }
 }

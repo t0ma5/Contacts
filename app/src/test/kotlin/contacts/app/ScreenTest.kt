@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.ContactsContract
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -110,6 +112,29 @@ class ScreenTest {
         assertEquals(Intent.ACTION_DIAL, opened.action)
         press("Back")
         rule.onNodeWithText("Matti Korhonen").assertExists()
+    }
+
+    // What was found is bright and the rest of the name quiet. A name that has nothing to do with it stays as it is.
+    @Test
+    fun foundTextIsBright() {
+        ready()
+        press("Search")
+        fun texts() = rule.onNodeWithText("Matti Korhonen").fetchSemanticsNode().config[SemanticsProperties.Text]
+        field("Search").performTextInput("korh")
+        rule.waitForIdle()
+        val (around, found) = texts().first().spanStyles
+        assertEquals("Matti Korhonen".length, around.end)
+        assertEquals("Korh", "Matti Korhonen".substring(found.start, found.end))
+        assertEquals(Color(0xFF8C8C8C), around.item.color)
+        assertEquals(Color(0xFFE6E6E6), found.item.color)
+        // No gray behind it
+        assertEquals(Color.Unspecified, found.item.background)
+        press("Close search")
+        press("Search")
+        field("Search").performTextInput("050 765")
+        rule.waitForIdle()
+        assertTrue(texts().first().spanStyles.isEmpty())
+        picture("search-number")
     }
 
     // Material draws icons in black if the theme doesn't say otherwise
