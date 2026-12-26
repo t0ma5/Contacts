@@ -14,6 +14,16 @@ import android.provider.ContactsContract.CommonDataKinds.Photo
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import java.io.FileNotFoundException
 
+// What Android 16 tells about each table, as far as it is of use here, from its ContactsProvider2. Any other column is an
+// error there, even if the table has it. This list must not be made longer without a look at that file.
+private val Told = mapOf(
+    "raw_contacts" to setOf("_id", "contact_id", "deleted", "display_name", "display_name_alt", "starred", "account_name", "account_type", "data_set", "dirty", "sourceid", "version"),
+    "groups" to setOf("_id", "account_name", "account_type", "data_set", "sourceid", "dirty", "version", "title", "group_visible", "system_id", "deleted", "group_is_read_only"),
+    "contacts" to setOf("_id", "has_phone_number", "name_raw_contact_id", "display_name", "display_name_alt", "lookup", "photo_id", "photo_uri", "photo_thumb_uri", "starred"),
+    "data" to setOf("_id", "raw_contact_id", "contact_id", "mimetype", "is_primary", "is_super_primary", "data_version", "account_name", "account_type", "display_name", "lookup", "starred") +
+        (1..15).map { "data$it" },
+)
+
 // Stands in for Android's contacts: the same tables, as far as the app uses them
 class FakeContacts : ContentProvider() {
     lateinit var db: SQLiteDatabase
@@ -28,7 +38,7 @@ class FakeContacts : ContentProvider() {
         val data = (1..15).joinToString { if (it == 15) "data15 BLOB" else "data$it TEXT" }
         db.execSQL(
             "CREATE TABLE raw_contacts (_id INTEGER PRIMARY KEY AUTOINCREMENT, contact_id INTEGER, version INTEGER DEFAULT 1, account_name TEXT, account_type TEXT, " +
-                "deleted INTEGER DEFAULT 0, starred INTEGER DEFAULT 0, raw_contact_is_read_only INTEGER DEFAULT 0)",
+                "deleted INTEGER DEFAULT 0, starred INTEGER DEFAULT 0)",
         )
         db.execSQL("CREATE TABLE rows (_id INTEGER PRIMARY KEY AUTOINCREMENT, raw_contact_id INTEGER, mimetype TEXT, is_primary INTEGER DEFAULT 0, is_super_primary INTEGER DEFAULT 0, $data)")
         db.execSQL("CREATE TABLE groups (_id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, account_name TEXT, account_type TEXT, system_id TEXT, group_visible INTEGER, deleted INTEGER DEFAULT 0)")
@@ -81,6 +91,7 @@ class FakeContacts : ContentProvider() {
         if (uri.lastPathSegment == "photo") {
             return db.rawQuery("SELECT data15 FROM data WHERE contact_id = ${number(uri)} AND mimetype = '${Photo.CONTENT_ITEM_TYPE}'", null)
         }
+        for (column in projection.orEmpty()) require(column in Told.getValue(table(uri))) { "Invalid column $column" }
         return db.query(table(uri), projection, both(uri, selection), selectionArgs, null, null, sortOrder)
     }
 

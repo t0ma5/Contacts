@@ -94,14 +94,15 @@ fun readCards(context: Context, ids: Collection<Long>? = null): List<Card> {
     val entries = HashMap<Long, MutableList<Entry>>()
     resolver.rows(
         RawContacts.CONTENT_URI,
-        arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.VERSION, RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE, RawContacts.RAW_CONTACT_IS_READ_ONLY),
+        // Not RAW_CONTACT_IS_READ_ONLY: Android has it, but refuses to tell it
+        arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.VERSION, RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE),
         listOfNotNull("${RawContacts.DELETED}=0", within(RawContacts.CONTACT_ID)).joinToString(" AND "),
         order = RawContacts._ID,
     ) {
         val name = it.getString(3)
         val type = it.getString(4)
         val account = if (name.isNullOrEmpty() || type.isNullOrEmpty()) null else Account(name, type)
-        entries.getOrPut(it.getLong(1)) { ArrayList(1) } += Entry(it.getLong(0), it.getLong(2), account, it.getInt(5) == 0 && accounts.canEdit(account))
+        entries.getOrPut(it.getLong(1)) { ArrayList(1) } += Entry(it.getLong(0), it.getLong(2), account, accounts.canEdit(account))
     }
 
     val groupNames = HashMap<Long, String>()

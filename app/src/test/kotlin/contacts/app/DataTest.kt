@@ -88,6 +88,13 @@ class DataTest {
         assertArrayEquals(jpeg, readPhoto(resolver, id))
     }
 
+    // The app once asked for a column that Android has but doesn't tell. The tests didn't notice, the phone did.
+    @Test
+    fun pretendContactsAreAsStrictAsAndroid() {
+        val refused = arrayOf(ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY)
+        assertThrows(IllegalArgumentException::class.java) { resolver.query(ContactsContract.RawContacts.CONTENT_URI, refused, null, null, null) }
+    }
+
     @Test
     fun onlyWhatChangedIsWritten() {
         val id = fake.add("Anna", "Virtanen", "1", "2")

@@ -31,6 +31,9 @@ class Work(@param:PluralsRes val text: Int, val total: Int) {
     var done by mutableIntStateOf(0)
 }
 
+// The contacts of the phone could not be read
+private class NoContactsException(cause: Exception) : IOException(cause)
+
 // failed: how many contacts could not be written
 class Written(val done: Int, val failed: Int)
 
@@ -78,12 +81,19 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             } catch (e: Exception) {
                 // Files come from other apps and contacts from Android: both can fail in any way
                 Log.w("Contacts", "File", e)
-                news.trySend(text(failed))
+                // Not the fault of the file
+                news.trySend(text(if (e is NoContactsException) R.string.cant_read else failed))
             } finally {
                 work = null
             }
         }
         return true
+    }
+
+    private fun contacts(ids: Collection<Long>?) = try {
+        readCards(context, ids)
+    } catch (e: Exception) {
+        throw NoContactsException(e)
     }
 
     // null: this one can't be read, the next one may be fine
@@ -109,7 +119,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
     fun look(uri: Uri) = start(R.string.cant_read_file) {
         found = null
         val result = withContext(Dispatchers.IO) {
-            val here = Known(context, readCards(context))
+            val here = Known(context, contacts(null))
             var total = 0
             var known = 0
             var leftOut = 0
@@ -145,7 +155,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             var failed = 0
             try {
                 withContext(Dispatchers.IO) {
-                    val here = Known(context, readCards(context))
+                    val here = Known(context, contacts(null))
                     val place = newPlace(context)
                     val groups by lazy(LazyThreadSafetyMode.NONE) { GroupFinder(context, place.account) }
                     eachIn(file.uri) { contact ->
@@ -188,7 +198,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
 
     // Writes all contacts, or those with these numbers
     suspend fun write(out: OutputStream, ids: Collection<Long>?, now: Work? = null): Written {
-        val cards = readCards(context, ids)
+        val cards = contacts(ids)
         var failed = 0
         for (card in cards) {
             currentCoroutineContext().ensureActive()
