@@ -1,6 +1,7 @@
 // A new contact, or changing one
 package contacts.app.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +44,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +60,7 @@ import contacts.app.data.GIVEN
 import contacts.app.data.Kind
 import contacts.app.data.PhotoChange
 import contacts.app.data.Place
+import contacts.app.data.contactWith
 import contacts.app.data.findContact
 import contacts.app.data.newPlace
 import contacts.app.data.placeName
@@ -73,12 +79,15 @@ import kotlinx.coroutines.withContext
 // Everything that is read before the page can be shown
 private class Start(val card: Card?, val place: Place, val placeName: String, val photo: ImageBitmap?)
 
-private suspend fun readStart(context: Context, page: Page): Start? = withContext(Dispatchers.IO) {
+// known: the entries of the contact, if something was typed before Android stopped the app. If they are gone by now,
+// what was typed becomes a new contact: it must not end in another one with the same name.
+private suspend fun readStart(context: Context, page: Page, known: List<Long>?): Start? = withContext(Dispatchers.IO) {
     try {
         val place = newPlace(context)
         val name = placeName(context, place.account)
         if (page.id == 0L) return@withContext Start(null, place, name, null)
-        val id = findContact(context.contentResolver, page.id, page.lookup) ?: return@withContext null
+        val id = if (known == null) findContact(context.contentResolver, page.id, page.lookup) ?: return@withContext null
+        else contactWith(context.contentResolver, known) ?: return@withContext Start(null, place, name, null)
         val card = readCards(context, listOf(id)).firstOrNull() ?: return@withContext null
         val photo = if (card.hasPhoto) readPhoto(context.contentResolver, id)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
         Start(card, place, name, photo?.asImageBitmap())
@@ -106,7 +115,7 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
     var force by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val now = readStart(context, page)
+        val now = readStart(context, page, draft?.entries)
         if (now == null) {
             hands.messages.show(context.getString(R.string.cant_read))
             onClose()
@@ -149,7 +158,14 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
                     val photo = now.photo?.let { PhotoChange.New(File(it).readBytes()) } ?: if (now.noPhoto) PhotoChange.Remove else PhotoChange.Keep
                     val id = saveContact(context, card, now.before, fields, photo, force)
                     now.photo?.let { File(it).delete() }
-                    id to readCards(context, listOf(id)).firstOrNull()?.lookup.orEmpty()
+                    // It is saved. If it can't be read now, that must not look like a failure, or it would be saved twice.
+                    val lookup = try {
+                        readCards(context, listOf(id)).firstOrNull()?.lookup
+                    } catch (e: Exception) {
+                        Log.w("Contacts", "Saved, but not read", e)
+                        null
+                    }
+                    id to lookup.orEmpty()
                 }
                 app.people.read()
                 onSaved(id, lookup)
@@ -196,7 +212,13 @@ fun EditPage(hands: Hands, page: Page, onClose: () -> Unit, onSaved: (Long, Stri
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (from.place.online && from.card?.home == null) OnlineNotice(hands, from.placeName)
                 Column(Modifier.page().padding(horizontal = SidePadding).padding(top = 12.dp, bottom = 32.dp), Arrangement.spacedBy(16.dp)) {
-                    PhotoLine(now, from) { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+                    PhotoLine(now, from) {
+                        try {
+                            pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                        } catch (_: ActivityNotFoundException) {
+                            hands.messages.show(context.getString(R.string.no_app))
+                        }
+                    }
                     for (line in now.lines) key(line.key) { LineEditor(now, line, isChecked) }
                     AddField(now)
                 }
@@ -288,13 +310,14 @@ private fun LineEditor(draft: Draft, line: Line, isChecked: Boolean) {
                 if (!isWhole) LineButton(stringResource(R.string.more_address), { isWhole = true })
             }
             line.isDate -> {
+                val problem = if (isChecked && line.isWrong) stringResource(R.string.wrong_date) else null
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(R.string.day, R.string.month, R.string.year).forEachIndexed { i, label ->
-                        Box(Modifier.weight(1f)) { Typed(line.parts[i], { type(i, it.filter(Char::isDigit).take(4)) }, stringResource(label), KeyboardType.Number) }
+                        Box(Modifier.weight(1f)) { Typed(line.parts[i], { type(i, it.filter(Char::isDigit).take(4)) }, stringResource(label), KeyboardType.Number, problem = problem) }
                     }
                 }
-                if (isChecked && line.isWrong) {
-                    androidx.compose.material3.Text(stringResource(R.string.wrong_date), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (problem != null) {
+                    Text(problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
             else -> Typed(
@@ -315,10 +338,11 @@ private fun LineEditor(draft: Draft, line: Line, isChecked: Boolean) {
 @Composable
 private fun Typed(
     text: String, onChange: (String) -> Unit, label: String, type: KeyboardType, capitals: KeyboardCapitalization = KeyboardCapitalization.None, lines: Boolean = false,
+    problem: String? = null,
 ) {
     val focus = LocalFocusManager.current
     LineField(
-        text, onChange, label,
+        text, onChange, label, problem = problem, showProblem = false,
         keyboard = KeyboardOptions(capitalization = capitals, keyboardType = type, imeAction = if (lines) ImeAction.Default else ImeAction.Next),
         lines = lines,
     ) { focus.moveFocus(FocusDirection.Next) }

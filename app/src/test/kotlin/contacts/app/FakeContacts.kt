@@ -32,6 +32,8 @@ class FakeContacts : ContentProvider() {
         )
         db.execSQL("CREATE TABLE rows (_id INTEGER PRIMARY KEY AUTOINCREMENT, raw_contact_id INTEGER, mimetype TEXT, is_primary INTEGER DEFAULT 0, is_super_primary INTEGER DEFAULT 0, $data)")
         db.execSQL("CREATE TABLE groups (_id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, account_name TEXT, account_type TEXT, system_id TEXT, group_visible INTEGER, deleted INTEGER DEFAULT 0)")
+        db.execSQL("CREATE INDEX rows_entry ON rows (raw_contact_id)")
+        db.execSQL("CREATE INDEX entry_contact ON raw_contacts (contact_id)")
         db.execSQL("CREATE VIEW data AS SELECT rows.*, raw_contacts.contact_id AS contact_id FROM rows JOIN raw_contacts ON raw_contacts._id = rows.raw_contact_id")
         fun name(first: String, last: String, between: String) =
             "(SELECT CASE WHEN $first IS NULL THEN $last WHEN $last IS NULL THEN $first ELSE $first || '$between' || $last END " +
@@ -123,6 +125,10 @@ class FakeContacts : ContentProvider() {
         "data" -> {
             entriesOf(uri, selection, selectionArgs).forEach(::changed)
             db.delete("rows", both(uri, selection), selectionArgs)
+        }
+        "raw_contacts" -> {
+            db.execSQL("DELETE FROM rows WHERE raw_contact_id = ${number(uri)}")
+            db.delete("raw_contacts", both(uri, selection), selectionArgs)
         }
         else -> db.delete(table(uri), both(uri, selection), selectionArgs)
     }

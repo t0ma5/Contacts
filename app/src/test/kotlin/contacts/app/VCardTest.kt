@@ -12,11 +12,10 @@ import contacts.app.data.GIVEN
 import contacts.app.data.Incoming
 import contacts.app.data.Kind
 import contacts.app.data.Known
+import contacts.app.data.cardBytes
 import contacts.app.data.fromVCard
 import contacts.app.data.toVCard
-import contacts.app.data.writeCards
 import ezvcard.io.text.VCardReader
-import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,8 +33,7 @@ class VCardTest {
     private fun card(vararg fields: Field, name: String = "Anna Virtanen", groups: List<String> = emptyList(), starred: Boolean = false) =
         Card(1, "key", name, starred, false, emptyList(), fields.toList(), groups)
 
-    private fun text(card: Card, photo: ByteArray? = null) =
-        ByteArrayOutputStream().also { writeCards(it, sequenceOf(toVCard(context, card, photo))) }.toString("UTF-8")
+    private fun text(card: Card, photo: ByteArray? = null) = cardBytes(toVCard(context, card, photo)).toString(Charsets.UTF_8)
 
     private fun read(text: String): Incoming = fromVCard(VCardReader(text).readNext())
 
@@ -71,6 +69,56 @@ class VCardTest {
         assertArrayEquals(photo, back.photo)
         assertTrue(back.starred)
         assertEquals(0, back.leftOut)
+    }
+
+    // A quotation mark there once stopped every export and backup
+    @Test
+    fun anySignInAName() {
+        for (name in listOf("My \"work\" chat", "a^b", "a;b:c,d", "\uD83D\uDE00")) {
+            val field = Field(Kind.MESSENGER, listOf("anna"), -1, name)
+            assertEquals(listOf(field), read(text(card(field, name = ""))).fields)
+        }
+        // A line break becomes a space
+        assertEquals("a b", read(text(card(Field(Kind.MESSENGER, listOf("anna"), -1, "a\nb"), name = ""))).fields.single().label)
+        val phone = Field(Kind.PHONE, listOf("1"), Phone.TYPE_CUSTOM, "The \"red\" one")
+        assertEquals(listOf(phone), read(text(card(phone, name = ""))).fields)
+    }
+
+    // What has the same value but means something else must be in the file too
+    @Test
+    fun sameValueOtherMeaning() {
+        val fields = listOf(
+            Field(Kind.PHONE, listOf("+358401234567"), Phone.TYPE_MOBILE),
+            Field(Kind.PHONE, listOf("+358401234567"), Phone.TYPE_WORK),
+            Field(Kind.PHONE, listOf("+46401234567"), Phone.TYPE_MOBILE),
+            Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_BIRTHDAY),
+            Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_ANNIVERSARY),
+            Field(Kind.MESSENGER, listOf("anna"), -1, "Signal"),
+            Field(Kind.MESSENGER, listOf("anna"), -1, "Telegram"),
+            Field(Kind.RELATION, listOf("Liisa"), Relation.TYPE_MOTHER),
+            Field(Kind.RELATION, listOf("Liisa"), Relation.TYPE_CUSTOM, "Boss"),
+        )
+        assertEquals(fields.toSet(), read(text(card(*fields.toTypedArray(), name = ""))).fields.toSet())
+        // Written in two ways it is still the same
+        val twice = card(Field(Kind.PHONE, listOf("040 1")), Field(Kind.PHONE, listOf("0401")), name = "")
+        assertEquals(1, read(text(twice)).fields.size)
+    }
+
+    @Test
+    fun severalJobs() {
+        val jobs = listOf(listOf("One", "", ""), listOf("Two", "Sales", "Boss"), listOf("", "", "Painter")).map { Field(Kind.WORK, it) }
+        assertEquals(jobs.toSet(), read(text(card(*jobs.toTypedArray(), name = ""))).fields.filter { it.kind == Kind.WORK }.toSet())
+        // The usual file, where only one of them is in a group
+        assertEquals(listOf("One", "", "Boss"), file("FN:A", "item1.ORG:One", "TITLE:Boss").fields.single { it.kind == Kind.WORK }.values)
+    }
+
+    // One odd line once made the whole file unreadable
+    @Test
+    fun oddTypes() {
+        assertEquals(Phone.TYPE_OTHER, file("FN:A", "TEL;TYPE=INTERNET:1").fields.single { it.kind == Kind.PHONE }.type)
+        assertEquals(3, file("FN:A", "EMAIL;TYPE=VOICE:a@example.com").fields.single { it.kind == Kind.EMAIL }.type)
+        assertFalse(file("FN:A", "TEL;PREF=yes:1").fields.single { it.kind == Kind.PHONE }.first)
+        assertTrue(file("FN:A", "TEL;PREF=1:1").fields.single { it.kind == Kind.PHONE }.first)
     }
 
     @Test
@@ -126,5 +174,13 @@ class VCardTest {
         assertTrue(known.has(file("N:Virtanen;Anna;;;", "TEL:040 123 4567")))
         assertFalse(known.has(file("N:Virtanen;Anna;;;", "TEL:040 123 4567", "NOTE:New")))
         assertFalse(known.has(file("N:Virtanen;Antti;;;", "TEL:040 123 4567")))
+        // The same end, but another country
+        assertFalse(known.has(file("N:Virtanen;Anna;;;", "TEL:+46 40 123 4567")))
+    }
+
+    @Test
+    fun anniversaryIsNoBirthday() {
+        val known = Known(listOf(card(Field(Kind.DATE, listOf("2001-05-06"), Event.TYPE_ANNIVERSARY), name = "")))
+        assertFalse(known.has(file("ORG:", "BDAY:2001-05-06")))
     }
 }

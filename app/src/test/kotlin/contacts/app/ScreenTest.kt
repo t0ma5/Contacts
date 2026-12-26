@@ -116,8 +116,10 @@ class ScreenTest {
         field("Phone").performTextInput("044 1")
         picture("edit")
         press("Save")
-        waitForText("044 1")
-        assertEquals(1, fake.count("contacts", "display_name = 'Aada'"))
+        waitFor { fake.count("contacts", "display_name = 'Aada'") == 1 }
+        // Only the page of a contact has this
+        waitForText("Kept in")
+        rule.onNodeWithText("044 1").assertExists()
     }
 
     @Test
@@ -189,6 +191,17 @@ class ScreenTest {
         rule.runOnUiThread { app.files.export(file, null) }
         waitForText("42 contacts exported")
         assertEquals(42, Regex("BEGIN:VCARD").findAll(out.toString("UTF-8")).count())
+    }
+
+    // What happens in the background waits until "Undo" is over
+    @Test
+    fun undoIsNotTakenAwayByNews() {
+        deleteAnna()
+        rule.runOnUiThread { app.files.news.trySend("News") }
+        rule.waitForIdle()
+        rule.onNodeWithText("Undo").performClick()
+        waitForText("News")
+        rule.onNodeWithText("Anna Virtanen").assertExists()
     }
 
     @Test

@@ -18,8 +18,8 @@ class Settings(context: Context) {
     var showLastFirst by Saved(store, "showLastFirst", false)
     var showNumbers by Saved(store, "showNumbers", false)
 
-    // Android was asked for access once. If it says no without a question after that, only its settings can help.
-    var askedAccess by Saved(store, "askedAccess", false)
+    // The user said no to access once. If Android doesn't want an explanation shown after that, it won't ask any more.
+    var deniedAccess by Saved(store, "deniedAccess", false)
 
     // The folder for the automatic backup, empty = off
     var backupFolder by Saved(store, "backupFolder", "")
@@ -27,7 +27,12 @@ class Settings(context: Context) {
 
     // What was in the last file, to see whether something changed
     var backupHash by Saved(store, "backupHash", "")
+    var backupFile by Saved(store, "backupFile", "")
+    var backupName by Saved(store, "backupName", "")
     var backupFailed by Saved(store, "backupFailed", false)
+
+    // How many contacts are not in the last file because they could not be written
+    var backupMissing by Saved(store, "backupMissing", 0L)
 }
 
 class Saved<T : Any>(private val store: SharedPreferences, private val name: String, default: T) : ReadWriteProperty<Any?, T> {

@@ -4,6 +4,7 @@ package contacts.app.ui
 import android.Manifest.permission.READ_CONTACTS
 import android.Manifest.permission.WRITE_CONTACTS
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,7 +114,7 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
 
     fun delete() {
         askDelete = false
-        val gone = picked.map { it.person.id to it.person.lookup }
+        val gone = picked.map { it.person.id to it.person.entries }
         chosen = null
         hands.delete(gone)
     }
@@ -165,6 +167,7 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
         if (app.settings.backupFailed) {
             Notice(stringResource(R.string.backup_failed), Action(stringResource(R.string.choose)) { hands.chooseBackupFolder() })
         }
+        if (app.settings.backupMissing > 0) Notice(missingText(context, app.settings.backupMissing))
         if (!people.canRead) {
             Access(hands)
             return@Column
@@ -226,12 +229,19 @@ private fun Later(content: @Composable () -> Unit) {
 private fun Access(hands: Hands) {
     val settings = hands.app.settings
     val activity = LocalActivity.current
-    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-        settings.askedAccess = true
+    fun wantsReason() = activity?.shouldShowRequestPermissionRationale(READ_CONTACTS) == true
+    var isBlocked by remember { mutableStateOf(settings.deniedAccess && !wantsReason()) }
+    var askedAt by remember { mutableLongStateOf(0) }
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { answers ->
+        val isDenied = answers.values.any { !it }
+        // Faster than anybody can answer: Android didn't ask, for example because access was taken away in its settings
+        val notAsked = isDenied && SystemClock.elapsedRealtime() - askedAt < 300
+        // After the first "Don't allow" Android wants a reason shown, after the second one it doesn't ask any more.
+        // If the question was only closed, nothing changes, and it can be asked again.
+        isBlocked = isDenied && !wantsReason() && (settings.deniedAccess || notAsked)
+        settings.deniedAccess = isDenied && (settings.deniedAccess || notAsked || wantsReason())
         hands.app.people.refresh()
     }
-    // After two times "Don't allow" Android doesn't ask any more and gives no sign either
-    val isBlocked = settings.askedAccess && activity?.shouldShowRequestPermissionRationale(READ_CONTACTS) == false
     FailedPage(
         stringResource(if (isBlocked) R.string.access_blocked else R.string.access_needed),
         if (isBlocked) {
@@ -239,7 +249,10 @@ private fun Access(hands: Hands) {
                 hands.start(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, "package:${hands.app.packageName}".toUri()))
             }
         } else {
-            Action(stringResource(R.string.allow)) { ask.launch(arrayOf(READ_CONTACTS, WRITE_CONTACTS)) }
+            Action(stringResource(R.string.allow)) {
+                askedAt = SystemClock.elapsedRealtime()
+                ask.launch(arrayOf(READ_CONTACTS, WRITE_CONTACTS))
+            }
         },
     )
 }

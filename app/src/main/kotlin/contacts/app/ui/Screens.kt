@@ -31,10 +31,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import contacts.app.ContactsApp
 import contacts.app.R
+import contacts.app.data.BackupResult
 import contacts.app.data.Found
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -73,8 +77,8 @@ class Hands(
         }
     }
 
-    // contacts: number and key
-    fun delete(contacts: List<Pair<Long, String>>) {
+    // contacts: number and entries
+    fun delete(contacts: List<Pair<Long, List<Long>>>) {
         val batch = app.deleting.begin(contacts)
         val text = context.resources.getQuantityString(R.plurals.deleted, contacts.size, contacts.size)
         messages.show(
@@ -100,6 +104,21 @@ class Hands(
     }
 }
 
+// Goes on when the page is left
+fun backUp(app: ContactsApp, always: Boolean) {
+    app.scope.launch {
+        val text = when (app.backup.run(always)) {
+            BackupResult.DONE -> app.getString(R.string.backup_done)
+            BackupResult.EMPTY -> app.getString(R.string.backup_empty)
+            BackupResult.PARTLY -> missingText(app, app.settings.backupMissing)
+            BackupResult.FAILED -> app.getString(R.string.backup_failed)
+        }
+        app.files.news.trySend(text)
+    }
+}
+
+fun missingText(context: Context, count: Long) = context.resources.getQuantityString(R.plurals.backup_missing, count.toInt(), count.toInt())
+
 // file: a .vcf that another app opened
 @Composable
 fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
@@ -115,9 +134,10 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
     val folders = rememberLauncherForActivityResult(OpenDocumentTree()) { folder ->
         if (folder != null) {
             app.backup.turnOn(folder)
-            app.scope.launch { app.files.news.trySend(context.getString(if (app.backup.run()) R.string.backup_done else R.string.backup_failed)) }
+            backUp(app, always = false)
         }
     }
+    val life = LocalLifecycleOwner.current
     val hands = remember(messages) {
         fun <T> ActivityResultLauncher<T>.open(what: T) = try {
             launch(what)
@@ -129,14 +149,33 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
             // Many file managers don't know what a .vcf is
             import = { importer.open(arrayOf("*/*")) },
             export = {
-                toExport = it?.toLongArray()
-                exporter.open("contacts-${LocalDate.now()}.vcf")
+                // Before a place is chosen, because that makes an empty file
+                if (app.files.isBusy) {
+                    app.files.tellBusy()
+                } else {
+                    toExport = it?.toLongArray()
+                    exporter.open("contacts-${LocalDate.now()}.vcf")
+                }
             },
             chooseBackupFolder = { folders.open(null) },
         )
     }
 
-    LaunchedEffect(messages) { for (text in app.files.news) messages.show(text) }
+    // Only while somebody can see it
+    LaunchedEffect(messages, life) {
+        life.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val text = app.files.news.receive()
+                try {
+                    messages.undoOver()
+                } catch (e: CancellationException) {
+                    app.files.news.trySend(text)
+                    throw e
+                }
+                messages.show(text)
+            }
+        }
+    }
     LaunchedEffect(file, app.people.canRead) {
         if (file != null && app.people.canRead) {
             app.files.look(file)
@@ -168,9 +207,9 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit) {
                 Kinds.LIST -> ListPage(hands) { pages = pages + it }
                 Kinds.ONE -> OnePage(hands, page, { pages = pages + it }, ::close)
                 Kinds.EDIT -> EditPage(hands, page, ::close) { id, lookup ->
-                    // A new contact is shown, one that was changed is below already. Its key may be another one now.
+                    // The contact is shown. Its number and key may be others than before.
                     val rest = pages.dropLast(1).filter { it.kind != Kinds.ONE }
-                    pages = rest + Page(Kinds.ONE, id, lookup)
+                    pages = if (id == 0L) rest else rest + Page(Kinds.ONE, id, lookup)
                 }
                 Kinds.SETTINGS -> SettingsPage(hands, ::close)
             }
@@ -186,6 +225,7 @@ private fun ImportQuestion(found: Found, onCancel: () -> Unit, onImport: () -> U
         stringResource(R.string.import_place, found.place),
         if (found.known > 0) pluralStringResource(R.plurals.import_known, found.known, found.known) else null,
         if (found.leftOut > 0) pluralStringResource(R.plurals.import_left_out, found.leftOut, found.leftOut) else null,
+        if (found.broken > 0) pluralStringResource(R.plurals.import_broken, found.broken, found.broken) else null,
     ).joinToString("\n\n")
     Question(pluralStringResource(R.plurals.import_title, found.new, found.new), text, stringResource(R.string.import_file), onCancel, onImport)
 }

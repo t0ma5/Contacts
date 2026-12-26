@@ -30,6 +30,8 @@ class Person(
     val numbers: List<String>,
     // E-mails, company and nickname, for the search
     val other: List<String>,
+    // The entries it is made of, see Entry
+    val entries: List<Long> = emptyList(),
 )
 
 class CantReadException : IOException("Android's contacts don't answer")
@@ -53,6 +55,10 @@ fun readPeople(resolver: ContentResolver): List<Person> {
             if (value !in list) list += value
         }
     }
+    val entries = HashMap<Long, MutableList<Long>>()
+    resolver.rows(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.CONTACT_ID), "${RawContacts.DELETED}=0") {
+        entries.getOrPut(it.getLong(1)) { ArrayList(1) } += it.getLong(0)
+    }
     val people = ArrayList<Person>()
     resolver.rows(
         Contacts.CONTENT_URI,
@@ -62,7 +68,7 @@ fun readPeople(resolver: ContentResolver): List<Person> {
         val name = it.getString(2).orEmpty()
         people += Person(
             id, it.getString(1).orEmpty(), name, it.getString(3) ?: name, it.getInt(4) != 0, it.getString(5),
-            numbers[id].orEmpty(), other[id].orEmpty(),
+            numbers[id].orEmpty(), other[id].orEmpty(), entries[id].orEmpty(),
         )
     }
     return people
@@ -146,9 +152,19 @@ fun readCards(context: Context, ids: Collection<Long>? = null): List<Card> {
 fun contactUri(id: Long): Uri = ContentUris.withAppendedId(Contacts.CONTENT_URI, id)
 
 // The number of a contact changes when Android joins or separates entries. The key finds it again. null: it is gone.
+// If it is gone, Android may give another contact with the same name: only for showing, never for changing or deleting.
 fun findContact(resolver: ContentResolver, id: Long, lookup: String): Long? {
     val uri = if (lookup.isEmpty()) contactUri(id) else Contacts.getLookupUri(id, lookup)
     resolver.rows(uri, arrayOf(Contacts._ID)) { return it.getLong(0) }
+    return null
+}
+
+// The contact that these entries belong to now. Unlike findContact it never takes another one with the same name.
+fun contactWith(resolver: ContentResolver, entries: Collection<Long>): Long? {
+    if (entries.isEmpty()) return null
+    resolver.rows(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID), "${RawContacts._ID} IN (${entries.joinToString(",")}) AND ${RawContacts.DELETED}=0") {
+        if (!it.isNull(0)) return it.getLong(0)
+    }
     return null
 }
 

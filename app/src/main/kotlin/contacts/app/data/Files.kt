@@ -16,12 +16,12 @@ import ezvcard.io.text.VCardReader
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,8 +31,11 @@ class Work(@param:PluralsRes val text: Int, val total: Int) {
     var done by mutableIntStateOf(0)
 }
 
-// What is in a file, before anything is saved
-class Found(val uri: Uri, val total: Int, val known: Int, val leftOut: Int, val place: String) {
+// failed: how many contacts could not be written
+class Written(val done: Int, val failed: Int)
+
+// What is in a file, before anything is saved. broken: how many can't be read.
+class Found(val uri: Uri, val total: Int, val known: Int, val leftOut: Int, val broken: Int, val place: String) {
     val new get() = total - known
 }
 
@@ -50,16 +53,22 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
     private fun text(id: Int) = context.getString(id)
     private fun count(id: Int, number: Int, vararg more: Any) = context.resources.getQuantityString(id, number, number, *more)
 
+    // After Cancel the old job still tidies up for a moment
+    val isBusy get() = job?.isCompleted == false
+
+    fun tellBusy() {
+        news.trySend(text(R.string.busy))
+    }
+
     fun cancel() {
         job?.cancel()
     }
 
-    // One at a time
-    private fun start(failed: Int, block: suspend () -> Unit) {
-        // Not isActive: after Cancel the old one still tidies up
-        if (job?.isCompleted == false) {
-            news.trySend(text(R.string.busy))
-            return
+    // One at a time. false: another one is still going on.
+    private fun start(failed: Int, block: suspend () -> Unit): Boolean {
+        if (isBusy) {
+            tellBusy()
+            return false
         }
         job = scope.launch {
             try {
@@ -74,14 +83,24 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                 work = null
             }
         }
+        return true
     }
 
-    private suspend fun eachIn(uri: Uri, each: suspend (Incoming) -> Unit) {
+    // null: this one can't be read, the next one may be fine
+    private suspend fun eachIn(uri: Uri, each: suspend (Incoming?) -> Unit) {
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("No file")
         VCardReader(input.buffered()).use { reader ->
             while (true) {
-                coroutineContext.ensureActive()
-                each(fromVCard(reader.readNext() ?: break))
+                currentCoroutineContext().ensureActive()
+                val card = reader.readNext() ?: break
+                each(
+                    try {
+                        fromVCard(card)
+                    } catch (e: RuntimeException) {
+                        Log.w("Contacts", "Can't read one", e)
+                        null
+                    },
+                )
             }
         }
     }
@@ -94,8 +113,10 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             var total = 0
             var known = 0
             var leftOut = 0
+            var broken = 0
             eachIn(uri) {
-                if (it.fields.isEmpty()) return@eachIn
+                if (it == null) broken++
+                if (it == null || it.fields.isEmpty()) return@eachIn
                 total++
                 if (here.has(it)) {
                     known++
@@ -104,10 +125,12 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                     leftOut += it.leftOut
                 }
             }
-            Found(uri, total, known, leftOut, placeName(context, newPlace(context).account))
+            Found(uri, total, known, leftOut, broken, placeName(context, newPlace(context).account))
         }
         when {
+            result.total == 0 && result.broken > 0 -> news.trySend(text(R.string.cant_read_file))
             result.total == 0 -> news.trySend(text(R.string.no_contacts_in_file))
+            result.new == 0 && result.broken > 0 -> news.trySend(count(R.plurals.all_known_but, result.broken))
             result.new == 0 -> news.trySend(text(R.string.all_known))
             else -> found = result
         }
@@ -126,9 +149,18 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                     val place = newPlace(context)
                     val groups by lazy(LazyThreadSafetyMode.NONE) { GroupFinder(context, place.account) }
                     eachIn(file.uri) { contact ->
-                        if (contact.fields.isEmpty() || here.has(contact)) return@eachIn
+                        if (contact == null || contact.fields.isEmpty() || here.has(contact)) return@eachIn
+                        // A contact without its group is better than none
+                        val inGroups = contact.groups.mapNotNull { title ->
+                            try {
+                                groups.find(title)
+                            } catch (e: Exception) {
+                                Log.w("Contacts", "No group", e)
+                                null
+                            }
+                        }
                         try {
-                            addContact(context, place, contact.fields, contact.photo?.let(::fittingPhoto), contact.starred, contact.groups.map { groups.find(it) })
+                            addContact(context, place, contact.fields, contact.photo?.let(::fittingPhoto), contact.starred, inGroups)
                             here.add(contact.fields, contact.photo != null)
                             saved++
                         } catch (e: Exception) {
@@ -154,34 +186,46 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    // Writes all contacts, or those with these numbers. Returns how many.
-    suspend fun write(out: OutputStream, ids: Collection<Long>?, now: Work? = null): Int {
+    // Writes all contacts, or those with these numbers
+    suspend fun write(out: OutputStream, ids: Collection<Long>?, now: Work? = null): Written {
         val cards = readCards(context, ids)
-        val active = coroutineContext
-        writeCards(
-            out,
-            cards.asSequence().map {
-                active.ensureActive()
-                toVCard(context, it, if (it.hasPhoto) readPhoto(context.contentResolver, it.id) else null)
-            },
-        ) { now?.let { it.done++ } }
-        return cards.size
+        var failed = 0
+        for (card in cards) {
+            currentCoroutineContext().ensureActive()
+            val bytes = try {
+                cardBytes(toVCard(context, card, if (card.hasPhoto) readPhoto(context.contentResolver, card.id) else null))
+            } catch (e: RuntimeException) {
+                Log.w("Contacts", "Can't write one", e)
+                null
+            }
+            // A full disk is an error for the whole file, so not in there
+            if (bytes == null) failed++ else out.write(bytes)
+            if (now != null) now.done++
+        }
+        return Written(cards.size - failed, failed)
     }
 
-    fun export(uri: Uri, ids: Collection<Long>?) = start(R.string.export_failed) {
-        val now = Work(R.plurals.exporting, ids?.size ?: people.rows?.size ?: 0)
-        work = now
-        var complete = false
-        try {
-            val written = withContext(Dispatchers.IO) {
-                val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No file")
-                out.buffered().use { write(it, ids, now) }
+    fun export(uri: Uri, ids: Collection<Long>?) {
+        val began = start(R.string.export_failed) {
+            val now = Work(R.plurals.exporting, ids?.size ?: people.rows?.size ?: 0)
+            work = now
+            var complete = false
+            try {
+                val written = withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No file")
+                    out.buffered().use { write(it, ids, now) }
+                }
+                complete = true
+                news.trySend(
+                    if (written.failed == 0) count(R.plurals.exported, written.done)
+                    else context.getString(R.string.exported_not_all, written.done, written.failed),
+                )
+            } finally {
+                if (!complete) removeHalf(uri)
             }
-            complete = true
-            news.trySend(count(R.plurals.exported, written))
-        } finally {
-            if (!complete) removeHalf(uri)
         }
+        // Android made an empty file already when its place was chosen
+        if (!began) scope.launch(Dispatchers.IO) { removeHalf(uri) }
     }
 
     // Half a file looks like a whole one
@@ -199,7 +243,8 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             val folder = File(File(context.cacheDir, "share"), System.currentTimeMillis().toString()).apply { mkdirs() }
             val safe = name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.trim().take(60).ifEmpty { "contacts" }
             val file = File(folder, "$safe.vcf")
-            file.outputStream().buffered().use { write(it, ids) }
+            val written = file.outputStream().buffered().use { write(it, ids) }
+            if (written.failed > 0) throw IOException("${written.failed} not written")
             FileProvider.getUriForFile(context, context.packageName + ".files", file)
         } catch (e: CancellationException) {
             throw e
@@ -209,9 +254,14 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    // The app that got a file may still be reading it, so only what is older than a day
-    fun removeOldShared() {
-        val limit = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-        File(context.cacheDir, "share").listFiles()?.filter { it.lastModified() < limit }?.forEach { it.deleteRecursively() }
+    // The app that got a file may still be reading it, so only what is older than a day. What was left behind when
+    // Android stopped the app goes after a week: a new contact may still be open with its photo.
+    fun tidy() {
+        val now = System.currentTimeMillis()
+        val day = 24 * 60 * 60 * 1000L
+        File(context.cacheDir, "share").listFiles()?.filter { now - it.lastModified() > day }?.forEach { it.deleteRecursively() }
+        context.cacheDir.listFiles()
+            ?.filter { it.isFile && (it.name.startsWith("draft") || it.name.startsWith("backup")) && now - it.lastModified() > 7 * day }
+            ?.forEach { it.delete() }
     }
 }

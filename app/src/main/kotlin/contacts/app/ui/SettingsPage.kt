@@ -29,7 +29,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -67,12 +66,11 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                         stringResource(R.string.backup_now),
                         when {
                             settings.backupFailed -> stringResource(R.string.backup_failed)
+                            settings.backupMissing > 0 -> missingText(context, settings.backupMissing)
                             last == 0L -> stringResource(R.string.backup_never)
                             else -> stringResource(R.string.backup_last, time(context.resources.configuration.locales[0], DateFormat.is24HourFormat(context), last))
                         },
-                    ) {
-                        app.scope.launch { app.files.news.trySend(context.getString(if (app.backup.run(always = true)) R.string.backup_done else R.string.backup_failed)) }
-                    }
+                    ) { backUp(app, always = true) }
                     Press(stringResource(R.string.backup_off), stringResource(R.string.backup_off_note)) { app.backup.turnOff() }
                 }
 

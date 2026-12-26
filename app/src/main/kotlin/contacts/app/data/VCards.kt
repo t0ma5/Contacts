@@ -33,7 +33,7 @@ import ezvcard.property.Title
 import ezvcard.property.Uid
 import ezvcard.property.Url
 import ezvcard.property.VCardProperty
-import java.io.OutputStream
+import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.time.LocalDate
 import java.time.temporal.ChronoField
@@ -82,15 +82,17 @@ private val DateNames = mapOf(Event.TYPE_ANNIVERSARY to "Anniversary", Event.TYP
 private const val KNOWN_START = "_\$!<"
 private const val KNOWN_END = ">!\$_"
 
-fun writeCards(out: OutputStream, cards: Sequence<VCard>, afterEach: () -> Unit = {}) {
+// One contact as text. Each by itself, so one that can't be written doesn't stop the others.
+fun cardBytes(card: VCard): ByteArray {
+    val out = ByteArrayOutputStream()
     // 3.0: more apps read it than 4.0
     val writer = VCardWriter(out, VCardVersion.V3_0)
     writer.isAddProdId = false
-    for (card in cards) {
-        writer.write(card)
-        afterEach()
-    }
+    // Otherwise a quotation mark in the name of a messenger is an error
+    writer.isCaretEncodingEnabled = true
+    writer.write(card)
     writer.flush()
+    return out.toByteArray()
 }
 
 fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
@@ -106,7 +108,8 @@ fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
 
     val fields = card.visible()
     val name = fields.find { it.kind == Kind.NAME }
-    val work = fields.find { it.kind == Kind.WORK }
+    // Which job belongs to which company is told only if there are several
+    val manyJobs = fields.count { it.kind == Kind.WORK } > 1
     result.structuredName = StructuredName().apply {
         if (name != null) {
             family = name.values[FAMILY].ifEmpty { null }
@@ -124,13 +127,15 @@ fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
             Kind.NAME -> {}
             Kind.NICKNAME -> result.addProperty(Nickname().apply { values += field.value })
             Kind.WORK -> {
+                val item = if (manyJobs) "item${++items}" else null
                 if (field.values[COMPANY].isNotEmpty() || field.values[DEPARTMENT].isNotEmpty()) {
                     result.addProperty(Organization().apply {
                         values += field.values[COMPANY]
                         if (field.values[DEPARTMENT].isNotEmpty()) values += field.values[DEPARTMENT]
+                        group = item
                     })
                 }
-                if (field.values[TITLE].isNotEmpty()) result.addTitle(field.values[TITLE])
+                if (field.values[TITLE].isNotEmpty()) result.addTitle(field.values[TITLE]).group = item
             }
             Kind.PHONE -> result.addTelephoneNumber(Telephone(field.value).apply {
                 PhoneTypes[field.type]?.forEach { parameters.addType(it) } ?: label(this, typeName(context, field))
@@ -166,7 +171,7 @@ fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
                 3 -> Impp.skype(field.value)
                 7 -> Impp.xmpp(field.value)
                 // An own name with a space can't be the start of an address (Fossify Contacts, issue 499)
-                else -> Impp("x-apple", field.value).apply { setParameter(SERVICE, typeName(context, field)) }
+                else -> Impp("x-apple", field.value).apply { setParameter(SERVICE, oneLine(typeName(context, field))) }
             })
             Kind.WEBSITE -> result.addUrl(field.value)
             Kind.RELATION -> label(
@@ -181,6 +186,8 @@ fun toVCard(context: Context, card: Card, photo: ByteArray?): VCard {
     if (photo != null) result.addPhoto(Photo(photo, if (isPng(photo)) ImageType.PNG else ImageType.JPEG))
     return result
 }
+
+private fun oneLine(text: String) = text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
 
 private fun isPng(bytes: ByteArray) = bytes.size > 4 && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
 
@@ -209,9 +216,9 @@ fun fromVCard(card: VCard): Incoming {
     val notes = ArrayList<String>()
     var photo: ByteArray? = null
     var leftOut = 0
-    var company = ""
-    var department = ""
-    var title = ""
+    // With the group they are in, which tells what belongs together
+    val companies = ArrayList<Pair<String?, List<String>>>()
+    val titles = ArrayList<Pair<String?, String>>()
     val labels = card.getExtendedProperties(LABEL)
         .filter { it.group != null && !it.value.isNullOrBlank() }
         .associate { it.group.lowercase() to VObjectPropertyValues.unescape(it.value).trim() }
@@ -224,13 +231,15 @@ fun fromVCard(card: VCard): Incoming {
         val label = labelOf(property)
         val plain = label?.removeSurrounding(KNOWN_START, KNOWN_END)
         val named = plain?.let { text -> names.entries.find { it.value.equals(text, ignoreCase = true) }?.key }
-        val first = types.any { it == "PREF" } || property.parameters.pref == 1
+        val first = types.any { it == "PREF" } || property.parameters.get("PREF").any { it == "1" }
         fields += when {
             named != null -> Field(kind, listOf(value.trim()), named, first = first)
             plain != null -> Field(kind, listOf(value.trim()), kind.custom, plain, first = first)
             known != null -> Field(kind, listOf(value.trim()), known, first = first)
-            // "TYPE=Summer house", as Fossify writes it
-            else -> Field(kind, listOf(value.trim()), kind.custom, (types - setOf("PREF", "INTERNET", "VOICE")).first().lowercase().replaceFirstChar(Char::uppercase), first = first)
+            // "TYPE=Summer house", as Fossify writes it. Without anything that says more it is "Other", the last one.
+            else -> (types - setOf("PREF", "INTERNET", "VOICE")).firstOrNull()
+                ?.let { Field(kind, listOf(value.trim()), kind.custom, it.lowercase().replaceFirstChar(Char::uppercase), first = first) }
+                ?: Field(kind, listOf(value.trim()), kind.types.last().first, first = first)
         }
     }
 
@@ -240,10 +249,10 @@ fun fromVCard(card: VCard): Incoming {
             is FormattedName, is StructuredName, is ProductId, is Revision, is Uid -> {}
             is Nickname -> property.values.filter { !it.isNullOrBlank() }.joinToString(", ").ifEmpty { null }?.let { fields += Field(Kind.NICKNAME, listOf(it)) }
             is Organization -> {
-                company = company.ifEmpty { property.values.getOrNull(0).orEmpty().trim() }
-                department = department.ifEmpty { property.values.drop(1).filter { !it.isNullOrBlank() }.joinToString(", ").trim() }
+                val department = property.values.drop(1).filter { !it.isNullOrBlank() }.joinToString(", ") { it.trim() }
+                companies += property.group?.lowercase() to listOf(property.values.getOrNull(0).orEmpty().trim(), department)
             }
-            is Title -> title = title.ifEmpty { property.value.orEmpty().trim() }
+            is Title -> if (!property.value.isNullOrBlank()) titles += property.group?.lowercase() to property.value.trim()
             is Telephone -> add(Kind.PHONE, property.text ?: property.uri?.number, property, phoneType(types), types = types)
             is ezvcard.property.Email -> add(Kind.EMAIL, property.value, property, emailType(types), types = types)
             is Address -> {
@@ -287,15 +296,20 @@ fun fromVCard(card: VCard): Incoming {
         }
     }
 
-    if (company.isNotEmpty() || department.isNotEmpty() || title.isNotEmpty()) fields += Field(Kind.WORK, listOf(company, department, title))
+    for ((group, company) in companies) {
+        // The usual file has one of each, whatever their groups are
+        val at = titles.indexOfFirst { it.first == group }.let { if (it < 0 && companies.size == 1) titles.lastIndex else it }
+        fields += Field(Kind.WORK, company + if (at >= 0) titles.removeAt(at).second else "")
+    }
+    titles.mapTo(fields) { Field(Kind.WORK, listOf("", "", it.second)) }
     if (notes.isNotEmpty()) fields += Field(Kind.NOTE, listOf(notes.joinToString("\n\n")))
-    nameOf(card, company)?.let { fields.add(0, it) }
+    nameOf(card, companies.map { it.second[COMPANY] })?.let { fields.add(0, it) }
     val whole = fields.filterNot { it.isEmpty }.distinctBy { listOf(it.kind, it.values, it.type, it.label) }
     return Incoming(whole, groups.toList(), photo, card.getExtendedProperty(STARRED)?.value == "1", leftOut)
 }
 
 // Spaces around names would break the sorting (Fossify Contacts, pull request 574)
-private fun nameOf(card: VCard, company: String): Field? {
+private fun nameOf(card: VCard, companies: List<String>): Field? {
     val name = card.structuredName
     if (name != null) {
         fun all(parts: List<String?>) = parts.mapNotNull { it?.trim()?.ifEmpty { null } }.joinToString(" ")
@@ -304,7 +318,7 @@ private fun nameOf(card: VCard, company: String): Field? {
     }
     // Some files have only the whole name (Fossify Contacts, pull request 497). For a company that is no name.
     val whole = card.formattedName?.value.orEmpty().trim()
-    if (whole.isEmpty() || whole == company) return null
+    if (whole.isEmpty() || whole in companies) return null
     val last = whole.substringAfterLast(' ', "")
     val first = if (last.isEmpty()) whole else whole.substringBeforeLast(' ').trim()
     return Field(Kind.NAME, listOf("", first, "", last, ""))

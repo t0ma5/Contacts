@@ -35,7 +35,7 @@ class ContactsApp : Application() {
         files = Files(this, scope, people)
         deleting = Deleting(this, scope, people, files)
         backup = Backup(this, settings, files)
-        scope.launch(Dispatchers.IO) { files.removeOldShared() }
+        scope.launch(Dispatchers.IO) { files.tidy() }
         backup.plan()
     }
 }

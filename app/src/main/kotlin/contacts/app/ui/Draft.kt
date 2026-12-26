@@ -44,8 +44,8 @@ data class Line(val key: Int, val field: Field, val parts: List<String>, val isD
     }
 }
 
-// before: what was there at the start. photo: a file with the new one.
-class Draft(val before: List<Field>, start: List<Line>, photo: String? = null, noPhoto: Boolean = false) {
+// before: what was there at the start. entries: of the contact, see Entry. photo: a file with the new one.
+class Draft(val before: List<Field>, val entries: List<Long>, start: List<Line>, photo: String? = null, noPhoto: Boolean = false) {
     val lines = mutableStateListOf<Line>().apply { addAll(start) }
     var photo by mutableStateOf(photo)
     var noPhoto by mutableStateOf(noPhoto)
@@ -82,7 +82,7 @@ class Draft(val before: List<Field>, start: List<Line>, photo: String? = null, n
             if (shown.none { it.kind == Kind.NAME }) shown.add(0, Field.empty(Kind.NAME))
             if (shown.none { it.kind == Kind.PHONE }) shown += Field.empty(Kind.PHONE)
             shown.sortBy { it.kind }
-            return Draft(before, shown.mapIndexed { i, field -> Line.of(i, field) })
+            return Draft(before, card?.entries.orEmpty().map { it.id }, shown.mapIndexed { i, field -> Line.of(i, field) })
         }
 
         private fun pack(field: Field) = arrayListOf(field.kind.name, field.type.toString(), field.label, field.id.toString(), field.entry.toString(), field.first.toString()) + field.values
@@ -97,7 +97,7 @@ class Draft(val before: List<Field>, start: List<Line>, photo: String? = null, n
             save = { draft ->
                 if (draft == null) return@Saver null
                 val all = ArrayList<ArrayList<String>>()
-                all += arrayListOf(draft.photo.orEmpty(), draft.noPhoto.toString(), draft.before.size.toString())
+                all += arrayListOf(draft.photo.orEmpty(), draft.noPhoto.toString(), draft.before.size.toString(), draft.entries.joinToString(" "))
                 draft.before.mapTo(all) { ArrayList(pack(it)) }
                 for (line in draft.lines) {
                     all += arrayListOf(line.key.toString(), line.isDate.toString(), line.parts.size.toString()).apply {
@@ -108,13 +108,13 @@ class Draft(val before: List<Field>, start: List<Line>, photo: String? = null, n
                 all
             },
             restore = { all ->
-                val (photo, noPhoto, count) = all[0]
+                val (photo, noPhoto, count, entries) = all[0]
                 val before = all.subList(1, 1 + count.toInt()).map(::unpack)
                 val lines = all.drop(1 + count.toInt()).map { texts ->
                     val parts = texts[2].toInt()
                     Line(texts[0].toInt(), unpack(texts.drop(HEAD + parts)), texts.subList(HEAD, HEAD + parts).toList(), texts[1].toBoolean())
                 }
-                Draft(before, lines, photo.ifEmpty { null }, noPhoto.toBoolean())
+                Draft(before, entries.split(' ').mapNotNull { it.toLongOrNull() }, lines, photo.ifEmpty { null }, noPhoto.toBoolean())
             },
         )
     }

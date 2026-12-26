@@ -14,7 +14,8 @@ import kotlinx.coroutines.withContext
 // Android has no bin for contacts. So one that is deleted is only hidden at first, and deleted for good when "Undo" is
 // gone or the app is left. If the app is stopped before that, nothing is lost.
 class Deleting(private val context: Context, private val scope: CoroutineScope, private val people: People, private val files: Files) {
-    class Batch(val contacts: List<Pair<Long, String>>)
+    // The number of each contact and its entries
+    class Batch(val contacts: List<Pair<Long, List<Long>>>)
 
     private var waiting = listOf<Batch>()
 
@@ -22,7 +23,7 @@ class Deleting(private val context: Context, private val scope: CoroutineScope, 
     var hidden by mutableStateOf<Set<Long>>(emptySet())
         private set
 
-    fun begin(contacts: List<Pair<Long, String>>): Batch {
+    fun begin(contacts: List<Pair<Long, List<Long>>>): Batch {
         val batch = Batch(contacts)
         waiting = waiting + batch
         hidden = hidden + contacts.map { it.first }
@@ -42,9 +43,9 @@ class Deleting(private val context: Context, private val scope: CoroutineScope, 
         waiting = waiting - batch
         scope.launch {
             val failed = withContext(Dispatchers.IO) {
-                batch.contacts.count { (id, lookup) ->
+                batch.contacts.count { (_, entries) ->
                     try {
-                        !removeContact(context.contentResolver, id, lookup)
+                        !removeContact(context.contentResolver, entries)
                     } catch (e: Exception) {
                         Log.w("Contacts", "Not deleted", e)
                         true

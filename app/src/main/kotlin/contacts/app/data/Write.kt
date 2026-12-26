@@ -97,10 +97,13 @@ private class Batch {
     }
 }
 
-// The contact of an entry. It has one as soon as it is saved.
-private fun contactOf(resolver: ContentResolver, entry: Long): Long {
-    resolver.rows(ContentUris.withAppendedId(RawContacts.CONTENT_URI, entry), arrayOf(RawContacts.CONTACT_ID)) { return it.getLong(0) }
-    throw CantReadException()
+// The contact of an entry that was just saved. 0 if Android doesn't tell: that is no reason to say it was not saved,
+// because then the user would save it twice.
+private fun contactOf(resolver: ContentResolver, entries: List<Long>): Long = try {
+    contactWith(resolver, entries) ?: 0
+} catch (e: Exception) {
+    Log.w("Contacts", "Saved, but not found", e)
+    0
 }
 
 private fun photoValues(jpeg: ByteArray) = ContentValues().apply {
@@ -129,13 +132,14 @@ fun addContact(context: Context, place: Place, fields: List<Field>, photo: ByteA
 }
 
 // card: as it was read, null = a new contact. before: the fields that were shown, after: what they are now.
-// Only what differs is written, all at once or not at all. Returns the number of the contact.
+// Only what differs is written, all at once or not at all. Returns the number of the contact,
+// 0 if it is saved but Android doesn't tell its number.
 // force: it was changed by another app meanwhile, and the user wants this version.
 fun saveContact(context: Context, card: Card?, before: List<Field>, after: List<Field>, photo: PhotoChange, force: Boolean = false): Long {
     val resolver = context.contentResolver
     val newPhoto = (photo as? PhotoChange.New)?.jpeg
-    val now = if (force && card != null) findContact(resolver, card.id, card.lookup)?.let { readCards(context, listOf(it)).firstOrNull() } else card
-    if (now == null) return contactOf(resolver, addContact(context, newPlace(context), after, newPhoto, card?.starred == true))
+    val now = if (force && card != null) contactWith(resolver, card.entries.map { it.id })?.let { readCards(context, listOf(it)).firstOrNull() } else card
+    if (now == null) return contactOf(resolver, listOf(addContact(context, newPlace(context), after, newPhoto, card?.starred == true)))
 
     val there = now.fields.mapTo(HashSet()) { it.id }
     val editable = now.entries.filter { it.canEdit }.mapTo(HashSet()) { it.id }
@@ -151,8 +155,8 @@ fun saveContact(context: Context, card: Card?, before: List<Field>, after: List<
     for (old in before) {
         val new = kept[old.id]
         if (new != null && old.id !in there) {
-            // Another app took it away
-            fresh += new
+            // Another app took it away. It comes back only if the user changed it.
+            if (!new.sameAs(old)) fresh += new
             continue
         }
         if (new != null && new.sameAs(old)) continue
@@ -216,16 +220,19 @@ fun saveContact(context: Context, card: Card?, before: List<Field>, after: List<
         Log.w("Contacts", "Changed meanwhile", e)
         throw ChangedMeanwhileException()
     }
-    return findContact(resolver, now.id, now.lookup) ?: now.id
+    return contactOf(resolver, listOfNotNull(home?.id).ifEmpty { now.entries.map { it.id } })
 }
 
 fun star(resolver: ContentResolver, id: Long, on: Boolean) =
     resolver.update(contactUri(id), ContentValues().apply { put(Contacts.STARRED, if (on) 1 else 0) }, null, null) > 0
 
-// For good
-fun removeContact(resolver: ContentResolver, id: Long, lookup: String): Boolean {
-    val now = findContact(resolver, id, lookup) ?: return true
-    return resolver.delete(contactUri(now), null, null) > 0
+// For good. By its entries: if they are gone or belong to another contact by now, nobody else is deleted instead.
+// Returns false if something of it is still there.
+fun removeContact(resolver: ContentResolver, entries: List<Long>): Boolean {
+    if (entries.isEmpty()) return false
+    val operations = entries.mapTo(ArrayList()) { ContentProviderOperation.newDelete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, it)).build() }
+    resolver.applyBatch(ContactsContract.AUTHORITY, operations)
+    return contactWith(resolver, entries) == null
 }
 
 // The groups with these names in that account, new ones are made. For the import.

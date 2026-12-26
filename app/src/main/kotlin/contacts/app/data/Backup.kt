@@ -30,11 +30,21 @@ private const val JOB = 1
 private const val DAY = 24 * 60 * 60 * 1000L
 const val KEEP_BACKUPS = 10
 
-// Only files with exactly such a name are ever removed
-private val BackupName = Regex("""contacts-backup-\d{4}-\d{2}-\d{2}-\d{6}\.vcf""")
+// Only files with such a name are ever removed. Some storage apps add " (1)" or the ending once more.
+private val BackupName = Regex("""contacts-backup-\d{4}-\d{2}-\d{2}-\d{6}( ?\(\d+\))?(\.vcf){1,2}""")
 
-// Which of the files in the folder are too old
-fun tooOld(names: List<String>): List<String> = names.filter { BackupName.matches(it) }.sortedDescending().drop(KEEP_BACKUPS)
+// A file in the folder
+class Stored(val name: String, val id: String) {
+    // Some storage apps change the name, others give a new number once the file is uploaded
+    fun isSame(made: Stored) = id == made.id || (made.name.isNotEmpty() && name.startsWith(made.name.removeSuffix(".vcf")))
+}
+
+// Which files are too old. Never the one that was just made: if the clock is wrong, its name can be the oldest.
+fun tooOld(files: List<Stored>, justMade: Stored): List<Stored> =
+    files.filter { BackupName.matches(it.name) }.sortedByDescending { it.name }.drop(KEEP_BACKUPS).filterNot { it.isSame(justMade) }
+
+// EMPTY: there are no contacts, so nothing was written. PARTLY: some contacts could not be written.
+enum class BackupResult { DONE, EMPTY, PARTLY, FAILED }
 
 class Backup(private val context: Context, private val settings: Settings, private val files: Files) {
     private val resolver = context.contentResolver
@@ -55,7 +65,10 @@ class Backup(private val context: Context, private val settings: Settings, priva
         if (before.isNotEmpty() && before != folder.toString()) giveBack(before.toUri())
         settings.backupFolder = folder.toString()
         settings.backupHash = ""
+        settings.backupFile = ""
+        settings.backupName = ""
         settings.backupTime = 0
+        settings.backupMissing = 0
         settings.backupFailed = false
         plan()
     }
@@ -64,6 +77,7 @@ class Backup(private val context: Context, private val settings: Settings, priva
         if (isOn) giveBack(settings.backupFolder.toUri())
         settings.backupFolder = ""
         settings.backupFailed = false
+        settings.backupMissing = 0
         context.getSystemService(JobScheduler::class.java).cancel(JOB)
     }
 
@@ -82,14 +96,14 @@ class Backup(private val context: Context, private val settings: Settings, priva
         scheduler.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setPeriodic(DAY).setPersisted(true).build())
     }
 
-    // Returns false if it failed. always: also if nothing changed.
-    suspend fun run(always: Boolean = false): Boolean = one.withLock {
+    // always: also if nothing changed
+    suspend fun run(always: Boolean = false): BackupResult = one.withLock {
         val folder = settings.backupFolder
-        if (folder.isEmpty()) return true
+        if (folder.isEmpty()) return BackupResult.EMPTY
         try {
-            withContext(Dispatchers.IO) { save(folder.toUri(), always) }
-            settings.backupFailed = false
-            true
+            val result = withContext(Dispatchers.IO) { save(folder.toUri(), always) }
+            if (settings.backupFolder == folder) settings.backupFailed = false
+            result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -97,33 +111,41 @@ class Backup(private val context: Context, private val settings: Settings, priva
             Log.w("Contacts", "No backup", e)
             // Another folder may have been chosen meanwhile
             if (settings.backupFolder == folder) settings.backupFailed = true
-            false
+            BackupResult.FAILED
         }
     }
 
-    private suspend fun save(tree: Uri, always: Boolean) {
+    private suspend fun save(tree: Uri, always: Boolean): BackupResult {
         val whole = File.createTempFile("backup", ".vcf", context.cacheDir)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
-            val count = DigestOutputStream(whole.outputStream().buffered(), digest).use { files.write(it, null) }
+            val written = DigestOutputStream(whole.outputStream().buffered(), digest).use { files.write(it, null) }
             // An empty list is more likely a mistake than a wish. It must not push out the good files.
-            if (count == 0) return
+            if (written.done == 0) {
+                if (written.failed > 0) throw IOException("No contact could be written")
+                return BackupResult.EMPTY
+            }
             val hash = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
             val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val before = list(tree)
-            val isThere = before.keys.any { BackupName.matches(it) }
+            // The user may have deleted the last one
+            val last = Stored(settings.backupName, settings.backupFile)
+            val isThere = list(tree).any { it.isSame(last) }
             if (always || hash != settings.backupHash || !isThere) {
                 val name = "contacts-backup-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.ROOT)) + ".vcf"
                 val file = DocumentsContract.createDocument(resolver, folder, "text/x-vcard", name) ?: throw IOException("No new file")
                 copy(whole, file)
+                val made = Stored(name, DocumentsContract.getDocumentId(file))
                 settings.backupHash = hash
+                settings.backupFile = made.id
+                settings.backupName = made.name
                 // Only now that the new one is complete
-                val after = list(tree)
-                for (old in tooOld(after.keys.toList())) {
-                    DocumentsContract.deleteDocument(resolver, after.getValue(old))
+                for (old in tooOld(list(tree), made)) {
+                    DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, old.id))
                 }
             }
             settings.backupTime = System.currentTimeMillis()
+            settings.backupMissing = written.failed.toLong()
+            return if (written.failed > 0) BackupResult.PARTLY else BackupResult.DONE
         } finally {
             whole.delete()
         }
@@ -148,11 +170,11 @@ class Backup(private val context: Context, private val settings: Settings, priva
         }
     }
 
-    private fun list(tree: Uri): Map<String, Uri> {
+    private fun list(tree: Uri): List<Stored> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val found = HashMap<String, Uri>()
+        val found = ArrayList<Stored>()
         resolver.rows(children, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)) {
-            found[it.getString(1).orEmpty()] = DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0))
+            found += Stored(it.getString(1).orEmpty(), it.getString(0))
         }
         return found
     }

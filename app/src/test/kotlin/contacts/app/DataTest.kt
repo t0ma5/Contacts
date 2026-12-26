@@ -16,8 +16,10 @@ import contacts.app.data.KEEP_BACKUPS
 import contacts.app.data.Kind
 import contacts.app.data.PhotoChange
 import contacts.app.data.Place
+import contacts.app.data.Stored
 import contacts.app.data.addContact
 import contacts.app.data.arrange
+import contacts.app.data.contactWith
 import contacts.app.data.editable
 import contacts.app.data.readCards
 import contacts.app.data.readPeople
@@ -142,7 +144,7 @@ class DataTest {
     fun goneMeanwhile() {
         val id = fake.add("Anna", "Virtanen", "1")
         val card = read(id)
-        assertTrue(removeContact(resolver, id, card.lookup))
+        assertTrue(removeContact(resolver, listOf(id)))
         val new = save(card, force = true) { it }
         assertEquals("Anna Virtanen", read(new).name)
         assertEquals("1", read(new).of(Kind.PHONE).single().value)
@@ -173,10 +175,43 @@ class DataTest {
         val id = fake.add("Anna", "Virtanen", "1")
         assertTrue(star(resolver, id, true))
         assertTrue(readPeople(resolver).single().starred)
-        assertTrue(removeContact(resolver, id, "key$id"))
+        assertEquals(listOf(id), readPeople(resolver).single().entries)
+        assertTrue(removeContact(resolver, listOf(id)))
         assertTrue(readPeople(resolver).isEmpty())
         // Already gone is fine too
-        assertTrue(removeContact(resolver, id, "key$id"))
+        assertTrue(removeContact(resolver, listOf(id)))
+        // Without knowing what it is made of nothing is deleted
+        assertFalse(removeContact(resolver, emptyList()))
+    }
+
+    // Two people with the same name. The first one goes away before "Undo" is over: the second one must stay.
+    @Test
+    fun namesakeStays() {
+        val first = fake.add("Anna", "Virtanen", "1")
+        val second = fake.add("Anna", "Virtanen", "2")
+        assertTrue(removeContact(resolver, listOf(first)))
+        assertTrue(removeContact(resolver, listOf(first)))
+        assertEquals(listOf(second), readPeople(resolver).map { it.id })
+        assertNull(contactWith(resolver, listOf(first)))
+    }
+
+    // What another app joined to it meanwhile is not deleted with it
+    @Test
+    fun joinedMeanwhile() {
+        val first = fake.add("Anna", "Virtanen", "1", account = "one")
+        fake.add("Anna", "Virtanen", "2", account = "two", with = first)
+        assertTrue(removeContact(resolver, listOf(first)))
+        assertEquals(listOf("2"), readPeople(resolver).single().numbers)
+    }
+
+    // Another app deleted a field that the user didn't touch: it stays deleted
+    @Test
+    fun deletedFieldStaysAway() {
+        val id = fake.add("Anna", "Virtanen", "1", "2")
+        val card = read(id)
+        fake.db.execSQL("DELETE FROM rows WHERE data1 = '1'")
+        save(card, force = true) { fields -> fields.map { if (it.value == "2") it.copy(values = listOf("20")) else it } }
+        assertEquals(listOf("20"), read(id).of(Kind.PHONE).map { it.value })
     }
 
     @Test
@@ -243,8 +278,11 @@ class DataTest {
 
     @Test
     fun oldBackups() {
-        val ours = (10..22).map { "contacts-backup-2026-01-$it-120000.vcf" }
+        val ours = (10..21).map { "contacts-backup-2026-01-$it-120000.vcf" } + "contacts-backup-2026-01-22-120000 (1).vcf"
         val others = listOf("contacts-2026-01-01.vcf", "contacts-backup-2026-01-01-120000.vcf.txt", "photo.jpg")
-        assertEquals(ours.take(13 - KEEP_BACKUPS).toSet(), tooOld((ours + others).shuffled()).toSet())
+        val all = (ours + others).shuffled().map { Stored(it, "id $it") }
+        assertEquals(ours.take(13 - KEEP_BACKUPS).toSet(), tooOld(all, Stored("contacts-backup-2026-01-22-120000.vcf", "new id")).map { it.name }.toSet())
+        // The clock was set back: the newest file has the oldest name and stays
+        assertEquals(ours.subList(1, 13 - KEEP_BACKUPS).toSet(), tooOld(all, Stored("other name", "id " + ours.first())).map { it.name }.toSet())
     }
 }

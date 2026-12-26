@@ -162,6 +162,8 @@ fun LineField(
     problem: String? = null,
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
     lines: Boolean = false,
+    // false: the problem is told once for several fields, below them
+    showProblem: Boolean = true,
     onDone: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -178,7 +180,7 @@ fun LineField(
                 .padding(14.dp),
             placeholder, keyboard, KeyboardActions { onDone() }, lines,
         )
-        if (problem != null) {
+        if (problem != null && showProblem) {
             Text(problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, colors.error, style = small)
         }
     }

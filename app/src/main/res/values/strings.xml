@@ -148,6 +148,7 @@
     <string name="all_known">All contacts of this file are here already</string>
     <string name="import_failed">The file could not be read to its end. What was imported is there.</string>
     <string name="export_failed">The contacts could not be exported</string>
+    <string name="exported_not_all">%1$,d contacts exported, %2$,d not</string>
     <string name="imported_not_all">%1$,d contacts imported, %2$,d not</string>
     <string name="imported_part">Stopped: %1$,d of %2$,d contacts imported</string>
     <string name="import_place">They will be kept in: %1$s</string>
@@ -162,6 +163,14 @@
     <plurals name="import_left_out">
         <item quantity="one">%,d detail has no place in this app and is left out.</item>
         <item quantity="other">%,d details have no place in this app and are left out.</item>
+    </plurals>
+    <plurals name="import_broken">
+        <item quantity="one">%,d can\'t be read and is left out.</item>
+        <item quantity="other">%,d can\'t be read and are left out.</item>
+    </plurals>
+    <plurals name="all_known_but">
+        <item quantity="one">All others are here already, but %,d can\'t be read</item>
+        <item quantity="other">All others are here already, but %,d can\'t be read</item>
     </plurals>
     <plurals name="importing">
         <item quantity="one">Importing %1$,d of %2$,d</item>
@@ -198,6 +207,11 @@
     <string name="backup_off">Turn off automatic backup</string>
     <string name="backup_off_note">The files that are there stay</string>
     <string name="backup_done">Your contacts are backed up</string>
+    <string name="backup_empty">There are no contacts to back up</string>
+    <plurals name="backup_missing">
+        <item quantity="one">%,d contact could not be backed up. The others are.</item>
+        <item quantity="other">%,d contacts could not be backed up. The others are.</item>
+    </plurals>
     <string name="backup_failed">The last backup failed. Maybe the folder is gone.</string>
     <string name="settings_contacts">Contacts</string>
     <string name="new_go_to">New contacts are kept in</string>

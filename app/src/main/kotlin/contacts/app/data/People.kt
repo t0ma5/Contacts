@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // letter: the heading it is under
@@ -50,6 +52,9 @@ class People(private val context: Context, scope: CoroutineScope, private val se
     // Several changes in a row need only one more reading
     private val wishes = Channel<Unit>(Channel.CONFLATED)
     private var watching = false
+
+    // One after the other, or an older list could replace a newer one
+    private val one = Mutex()
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = refresh()
     }
@@ -59,7 +64,7 @@ class People(private val context: Context, scope: CoroutineScope, private val se
             for (wish in wishes) {
                 read()
                 // An import or another app writes many times a second
-                delay(300)
+                withContext(Dispatchers.Default) { delay(300) }
             }
         }
     }
@@ -77,7 +82,7 @@ class People(private val context: Context, scope: CoroutineScope, private val se
     }
 
     // Also called by those who changed something and want it to be seen before they go on
-    suspend fun read() {
+    suspend fun read(): Unit = one.withLock {
         val last = settings.sortByLast
         val found = withContext(Dispatchers.IO) {
             try {

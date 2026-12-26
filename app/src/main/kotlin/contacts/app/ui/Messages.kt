@@ -47,10 +47,20 @@ private const val UNDO_TIME = 5_000L
 // A new message replaces the one before at once. They never wait in a line: "Undo" would belong to something long ago.
 class Messages(private val scope: CoroutineScope, val host: SnackbarHostState, private val undoLabel: String, private val accessibility: AccessibilityManager?) {
     private var job: Job? = null
+    private var undoing: Job? = null
 
     // When what "Undo" would bring back is gone for good
     fun clear() {
         job?.cancel()
+    }
+
+    // What isn't an answer to a tap waits here, so it doesn't take "Undo" away
+    suspend fun undoOver() {
+        while (true) {
+            // Another one may have begun meanwhile
+            val now = undoing?.takeIf { it.isActive } ?: return
+            now.join()
+        }
     }
 
     // gone: "Undo" can't be pressed any more, because the time is over or another message came
@@ -72,6 +82,7 @@ class Messages(private val scope: CoroutineScope, val host: SnackbarHostState, p
                 if (!pressed) gone()
             }
         }
+        undoing = job.takeIf { undo != null }
     }
 }
 

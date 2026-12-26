@@ -48,6 +48,7 @@ import contacts.app.data.Day
 import contacts.app.data.Field
 import contacts.app.data.Kind
 import contacts.app.data.TITLE
+import contacts.app.data.contactWith
 import contacts.app.data.findContact
 import contacts.app.data.placeName
 import contacts.app.data.readCards
@@ -66,9 +67,11 @@ private sealed interface Reading {
     class Done(val card: Card, val photo: ImageBitmap?, val places: List<String>) : Reading
 }
 
-private suspend fun readOne(context: Context, page: Page): Reading = withContext(Dispatchers.IO) {
+// known: the entries of the contact that is open. If they are gone, another one with the same name must not take its place.
+private suspend fun readOne(context: Context, page: Page, known: List<Long>?): Reading = withContext(Dispatchers.IO) {
     try {
-        val id = findContact(context.contentResolver, page.id, page.lookup) ?: return@withContext Reading.Gone
+        val id = (if (known.isNullOrEmpty()) findContact(context.contentResolver, page.id, page.lookup) else contactWith(context.contentResolver, known))
+            ?: return@withContext Reading.Gone
         val card = readCards(context, listOf(id)).firstOrNull() ?: return@withContext Reading.Gone
         val photo = if (card.hasPhoto) readPhoto(context.contentResolver, id)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
         Reading.Done(card, photo?.asImageBitmap(), card.entries.map { placeName(context, it.account) }.distinct())
@@ -86,7 +89,7 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit)
     var found by remember { mutableStateOf<Reading?>(null) }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(app.people.changes, tries) {
-        val now = readOne(context, page)
+        val now = readOne(context, page, (found as? Reading.Done)?.card?.entries?.map { it.id })
         // Deleted by another app or by synchronisation
         if (now == Reading.Gone) onClose() else found = now
     }
@@ -105,7 +108,7 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit)
                     Choice(R.string.share) { hands.share(listOf(card.id), card.name) },
                     Choice(R.string.delete) {
                         onClose()
-                        hands.delete(listOf(card.id to card.lookup))
+                        hands.delete(listOf(card.id to card.entries.map { it.id }))
                     },
                 )
             }
