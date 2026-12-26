@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) read(intent)
         setContent {
             LaunchedEffect(app.settings.light) { setBars(app.settings.light) }
-            AppTheme(app.settings.light) { Screens(app, file) { file = null } }
+            AppTheme(app.settings.light) { Screens(app, file, { file = null }) }
         }
     }
 
