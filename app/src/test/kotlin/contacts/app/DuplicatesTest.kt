@@ -9,6 +9,7 @@ import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Note
 import android.provider.ContactsContract.CommonDataKinds.Organization
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import androidx.test.core.app.ApplicationProvider
 import com.google.zxing.common.DecoderResult
 import com.google.zxing.qrcode.decoder.Decoder
@@ -311,6 +312,25 @@ class DuplicatesTest {
         val back = fromVCard(VCardReader(textIn(code)).readNext())
         // The name counts too
         assertEquals(101 - code.leftOut, back.fields.size)
+    }
+
+    @Test
+    fun codeOfWhatIsChosen() {
+        val id = fake.add("Anna", "Virtanen", "040 1", "040 2")
+        val card = readCards(context).single()
+        val second = card.of(Kind.PHONE).single { it.value == "040 2" }
+        val text = textIn(qrCode(context, card, setOf(second.id))!!)
+        assertTrue(text, "040 1" in text)
+        assertFalse(text, "040 2" in text)
+        // Without a name of its own a contact is called by its number. That must not be how it gets in.
+        fake.db.execSQL("DELETE FROM rows WHERE mimetype = '${StructuredName.CONTENT_ITEM_TYPE}'")
+        fake.row(id, Email.CONTENT_ITEM_TYPE, "data1" to "anna@example.com", "data2" to "1")
+        val nameless = readCards(context).single()
+        assertEquals("040 1", nameless.name)
+        val email = textIn(qrCode(context, nameless, nameless.of(Kind.PHONE).map { it.id }.toSet())!!)
+        assertTrue(email, "anna@example.com" in email)
+        assertFalse(email, "040" in email)
+        assertNull(qrCode(context, nameless, nameless.fields.map { it.id }.toSet()))
     }
 
     @Test

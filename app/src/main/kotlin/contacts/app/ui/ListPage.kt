@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import contacts.app.R
 import contacts.app.data.Row as PersonLine
+import contacts.app.data.Person
+import contacts.app.data.addGroup
 import contacts.app.data.fold
 import contacts.app.data.search
 import contacts.app.data.star
@@ -81,12 +83,16 @@ private const val LONG_LIST = 30
 // Deleting that many at once is asked first, although there is "Undo"
 private const val MANY = 10
 
+private enum class Tab(val title: Int) { ALL(R.string.all), FAVORITES(R.string.favorites), GROUPS(R.string.groups) }
+
 @Composable
 fun ListPage(hands: Hands, open: (Page) -> Unit) {
     val app = hands.app
     val scope = rememberCoroutineScope()
     val people = app.people
-    var favorites by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(Tab.ALL) }
+    val favorites = tab == Tab.FAVORITES
+    var askGroup by remember { mutableStateOf(false) }
     // null: not searching
     var words by rememberSaveable { mutableStateOf<String?>(null) }
     // null: not selecting
@@ -109,6 +115,16 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
     fun toggle(id: Long) {
         val now = chosen ?: LongArray(0)
         chosen = if (id in now) now.filter { it != id }.toLongArray() else now + id
+    }
+
+    fun regroup(some: List<Person>) {
+        chosen = null
+        hands.grouping = some
+    }
+
+    fun hide(some: List<Person>) {
+        chosen = null
+        hands.hiding = some
     }
 
     fun delete() {
@@ -140,6 +156,8 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
                 MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
                     listOfNotNull(
                         Choice(R.string.select_all) { chosen = shown.map { it.person.id }.toLongArray() },
+                        if (picked.isEmpty()) null else Choice(R.string.groups) { regroup(picked.map { it.person }) },
+                        if (picked.isEmpty()) null else Choice(R.string.hide) { hide(picked.map { it.person }) },
                         if (picked.isEmpty()) null else Choice(R.string.export) { hands.export(picked.map { it.person.id }) },
                     )
                 }
@@ -148,14 +166,17 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
             else -> TitleRow(stringResource(R.string.app_name)) {
                 if (people.canRead) {
                     IconAction(R.drawable.ic_search, stringResource(R.string.search), { words = "" })
-                    IconAction(R.drawable.ic_add, stringResource(R.string.new_contact), { open(Page(Kinds.EDIT)) })
+                    if (tab == Tab.GROUPS && !people.rows.isNullOrEmpty()) IconAction(R.drawable.ic_add, stringResource(R.string.new_group), { askGroup = true })
+                    else IconAction(R.drawable.ic_add, stringResource(R.string.new_contact), { open(Page(Kinds.EDIT)) })
                 }
                 MenuAction(R.drawable.ic_more, stringResource(R.string.menu)) {
                     listOfNotNull(
-                        if (shown.isEmpty()) null else Choice(R.string.select) { chosen = LongArray(0) },
+                        if (shown.isEmpty() || tab == Tab.GROUPS) null else Choice(R.string.select) { chosen = LongArray(0) },
+                        if (people.rows.isNullOrEmpty()) null else Choice(R.string.clean_up) { open(Page(Kinds.CLEAN)) },
+                        if (!people.canRead || app.keeping.hiddenRows.isNullOrEmpty()) null else Choice(R.string.hidden_contacts) { open(Page(Kinds.HIDDEN)) },
+                        if (!people.canRead || app.keeping.inBin.isNullOrEmpty()) null else Choice(R.string.bin) { open(Page(Kinds.BIN)) },
                         if (!people.canRead) null else Choice(R.string.import_file) { hands.import() },
                         if (people.rows.isNullOrEmpty()) null else Choice(R.string.export) { hands.export(null) },
-                        if (people.rows.isNullOrEmpty()) null else Choice(R.string.duplicates) { open(Page(Kinds.DUPLICATES)) },
                         Choice(R.string.settings) { open(Page(Kinds.SETTINGS)) },
                     )
                 }
@@ -173,17 +194,19 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
             return@Column
         }
         if (words == null && !people.rows.isNullOrEmpty()) {
-            Tabs(listOf(false to stringResource(R.string.all), true to stringResource(R.string.favorites)), favorites) {
-                favorites = it
+            Tabs(Tab.entries.map { it to stringResource(it.title) }, tab) {
+                tab = it
                 chosen = null
             }
         }
         when {
             people.rows == null && people.failed -> FailedPage(stringResource(R.string.cant_read), Action(stringResource(R.string.again)) { people.refresh() })
             people.rows == null -> Later { Empty(stringResource(R.string.loading)) }
+            // With no contacts at all there are no tabs, and the first step is a contact
+            tab == Tab.GROUPS && words == null && !people.rows.isNullOrEmpty() -> GroupsList(hands, { askGroup = true }) { open(Page(Kinds.GROUP, lookup = it.title)) }
             shown.isNotEmpty() -> PeopleList(hands, shown, words, chosen?.toSet(), { line ->
                 if (chosen != null) toggle(line.person.id) else open(Page(Kinds.ONE, line.person.id, line.person.lookup))
-            }) { toggle(it.person.id) }
+            }, { toggle(it.person.id) })
             words != null -> Empty(stringResource(R.string.nothing_found))
             favorites -> Empty(stringResource(R.string.no_favorites))
             else -> EmptyStart(
@@ -192,6 +215,9 @@ fun ListPage(hands: Hands, open: (Page) -> Unit) {
                 Action(stringResource(R.string.import_file)) { hands.import() },
             )
         }
+    }
+    if (askGroup) {
+        GroupNameBox(hands, "", { askGroup = false }) { name -> hands.change({ addGroup(app, name) }) { open(Page(Kinds.GROUP, lookup = name)) } }
     }
     if (askDelete) {
         Question(
@@ -262,9 +288,12 @@ fun Access(hands: Hands) {
     )
 }
 
-// onLongClick: null if nothing can be selected
+// onLongClick: null if nothing can be selected. version: goes up when a photo may be another one. note: what is under the name, null = as in the settings.
 @Composable
-fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Set<Long>?, onClick: (PersonLine) -> Unit, onLongClick: ((PersonLine) -> Unit)?) {
+fun PeopleList(
+    hands: Hands, lines: List<PersonLine>, words: String?, chosen: Set<Long>?, onClick: (PersonLine) -> Unit, onLongClick: ((PersonLine) -> Unit)?,
+    version: Int = hands.app.people.changes, note: ((Person) -> String?)? = null,
+) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val settings = hands.app.settings
@@ -279,7 +308,7 @@ fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Se
         if (words != lastWords) state.scrollToItem(0)
         lastWords = words
     }
-    val withLetters = words == null && lines.size > LONG_LIST
+    val withLetters = words == null && lines.size > LONG_LIST && groups.size > 1
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Row(Modifier.fillMaxSize().imePadding()) {
@@ -296,7 +325,7 @@ fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Se
                 items(group, { it.person.id }, { "person" }) { line ->
                     PersonRow(
                         line, if (settings.showLastFirst) line.person.nameLast else line.person.name, found,
-                        settings.showNumbers, hands.app.people.changes, chosen?.contains(line.person.id), { onClick(line) }, onLongClick?.let { { it(line) } },
+                        settings.showNumbers, version, note, chosen?.contains(line.person.id), { onClick(line) }, onLongClick?.let { { it(line) } },
                     )
                 }
             }
@@ -309,7 +338,8 @@ fun PeopleList(hands: Hands, lines: List<PersonLine>, words: String?, chosen: Se
 
 @Composable
 private fun PersonRow(
-    line: PersonLine, name: String, found: String, withNumber: Boolean, version: Int, isChosen: Boolean?, onClick: () -> Unit, onLongClick: (() -> Unit)?,
+    line: PersonLine, name: String, found: String, withNumber: Boolean, version: Int, about: ((Person) -> String?)?, isChosen: Boolean?, onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val person = line.person
@@ -334,7 +364,7 @@ private fun PersonRow(
                 )
                 // While searching: why it was found, if the name doesn't tell
                 val why = if (found.isEmpty() || found in fold(name)) null else reason(line, found)
-                val note = why ?: person.numbers.firstOrNull()?.takeIf { withNumber && it != name }
+                val note = why ?: if (about != null) about(person) else person.numbers.firstOrNull()?.takeIf { withNumber && it != name }
                 if (note != null) {
                     Text(marked(note, found), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }

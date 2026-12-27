@@ -6,6 +6,7 @@ import android.app.job.JobService
 import contacts.app.data.Backup
 import contacts.app.data.Deleting
 import contacts.app.data.Files
+import contacts.app.data.Keeping
 import contacts.app.data.People
 import contacts.app.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ContactsApp : Application() {
     // Work that goes on when a screen is left or the phone is rotated
@@ -20,6 +22,8 @@ class ContactsApp : Application() {
     lateinit var settings: Settings
         private set
     lateinit var people: People
+        private set
+    lateinit var keeping: Keeping
         private set
     lateinit var files: Files
         private set
@@ -32,10 +36,15 @@ class ContactsApp : Application() {
         super.onCreate()
         settings = Settings(this)
         people = People(this, scope, settings)
-        files = Files(this, scope, people)
-        deleting = Deleting(this, scope, people, files)
+        keeping = Keeping(this, settings)
+        files = Files(this, scope, people, keeping, settings)
+        deleting = Deleting(this, scope, people, files, keeping)
         backup = Backup(this, settings, files)
         scope.launch(Dispatchers.IO) { files.tidy() }
+        scope.launch {
+            withContext(Dispatchers.IO) { keeping.tidy() }
+            keeping.read()
+        }
         backup.plan()
     }
 }

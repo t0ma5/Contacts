@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.ContactsContract.AggregationExceptions
 import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.GroupMembership
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.Photo
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
@@ -26,7 +27,7 @@ import java.io.FileNotFoundException
 private val Told = mapOf(
     "raw_contacts" to setOf("_id", "contact_id", "deleted", "display_name", "display_name_alt", "starred", "account_name", "account_type", "data_set", "dirty", "sourceid", "version"),
     "groups" to setOf("_id", "account_name", "account_type", "data_set", "sourceid", "dirty", "version", "title", "group_visible", "system_id", "deleted", "group_is_read_only"),
-    "contacts" to setOf("_id", "has_phone_number", "name_raw_contact_id", "display_name", "display_name_alt", "lookup", "photo_id", "photo_uri", "photo_thumb_uri", "starred"),
+    "contacts" to setOf("_id", "has_phone_number", "name_raw_contact_id", "display_name", "display_name_alt", "display_name_source", "lookup", "photo_id", "photo_uri", "photo_thumb_uri", "starred"),
     "aggregation_exceptions" to setOf("_id", "type", "raw_contact_id1", "raw_contact_id2"),
     "phone_lookup" to setOf("_id", "contact_id", "lookup"),
     "data" to setOf("_id", "raw_contact_id", "contact_id", "mimetype", "is_primary", "is_super_primary", "data_version", "account_name", "account_type", "display_name", "lookup", "starred") +
@@ -46,6 +47,10 @@ class FakeContacts : ContentProvider() {
     @Volatile
     var mostTogether = 50
 
+    // As if the contacts of the phone failed just then
+    @Volatile
+    var refusesDelete = false
+
     // A contact that comes from joining or separating gets a number far above those of the entries: Android never gives
     // an old one again, and a test that still uses the old one must fail
     private var nextContact = 1_000_000L
@@ -58,7 +63,7 @@ class FakeContacts : ContentProvider() {
                 "deleted INTEGER DEFAULT 0, starred INTEGER DEFAULT 0)",
         )
         db.execSQL("CREATE TABLE rows (_id INTEGER PRIMARY KEY AUTOINCREMENT, raw_contact_id INTEGER, mimetype TEXT, is_primary INTEGER DEFAULT 0, is_super_primary INTEGER DEFAULT 0, $data)")
-        db.execSQL("CREATE TABLE groups (_id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, account_name TEXT, account_type TEXT, system_id TEXT, group_visible INTEGER, deleted INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE groups (_id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, account_name TEXT, account_type TEXT, system_id TEXT, group_visible INTEGER, group_is_read_only INTEGER DEFAULT 0, deleted INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE aggregation_exceptions (_id INTEGER PRIMARY KEY AUTOINCREMENT, type INTEGER, raw_contact_id1 INTEGER, raw_contact_id2 INTEGER, UNIQUE (raw_contact_id1, raw_contact_id2))")
         db.execSQL("CREATE INDEX rows_entry ON rows (raw_contact_id)")
         db.execSQL("CREATE INDEX entry_contact ON raw_contacts (contact_id)")
@@ -71,6 +76,8 @@ class FakeContacts : ContentProvider() {
         db.execSQL(
             "CREATE VIEW contacts AS SELECT r.contact_id AS _id, 'key' || r.contact_id AS lookup, " +
                 "coalesce(${name("data2", "data3", " ")}, $number) AS display_name, coalesce(${name("data3", "data2", ", ")}, $number) AS display_name_alt, " +
+                // As Android's DisplayNameSources: 40 a name, 20 a number, 0 nothing
+                "CASE WHEN ${name("data2", "data3", " ")} IS NOT NULL THEN 40 WHEN $number IS NOT NULL THEN 20 ELSE 0 END AS display_name_source, " +
                 "max(r.starred) AS starred, $photo AS photo_uri, $photo AS photo_thumb_uri FROM raw_contacts r GROUP BY r.contact_id",
         )
         return true
@@ -135,6 +142,11 @@ class FakeContacts : ContentProvider() {
                 db.insertOrThrow("raw_contacts", null, values).also { db.execSQL("UPDATE raw_contacts SET contact_id = _id WHERE _id = $it") }
             }
             "data" -> db.insertOrThrow("rows", null, values).also { changed(values!!.getAsLong("raw_contact_id")) }
+            "groups" -> {
+                // The same rule as for contacts
+                if (refusesPhone && values!!.getAsString("account_name") == null) throw IllegalArgumentException("Cannot add groups to local or SIM accounts when default account is set to cloud")
+                db.insertOrThrow("groups", null, values)
+            }
             else -> db.insertOrThrow(table(uri), null, values)
         }
         return ContentUris.withAppendedId(uri, id)
@@ -271,7 +283,13 @@ class FakeContacts : ContentProvider() {
             entriesOf(uri, selection, selectionArgs).forEach(::changed)
             db.delete("rows", both(uri, selection), selectionArgs)
         }
+        // The members go at once, the group itself is only marked until it is synchronised
+        "groups" -> {
+            db.execSQL("DELETE FROM rows WHERE mimetype = '${GroupMembership.CONTENT_ITEM_TYPE}' AND data1 = '${number(uri)}'")
+            db.update("groups", ContentValues().apply { put("deleted", 1) }, "_id = ${number(uri)}", null)
+        }
         "raw_contacts" -> {
+            if (refusesDelete) throw IllegalStateException("Not now")
             db.execSQL("DELETE FROM rows WHERE raw_contact_id = ${number(uri)}")
             db.delete("raw_contacts", both(uri, selection), selectionArgs)
         }

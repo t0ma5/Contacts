@@ -15,6 +15,7 @@ import android.provider.ContactsContract.CommonDataKinds.Organization
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.Data
+import android.provider.ContactsContract.DisplayNameSources
 import android.provider.ContactsContract.Groups
 import android.provider.ContactsContract.RawContacts
 import java.io.IOException
@@ -33,6 +34,8 @@ class Person(
     // The entries it is made of, see Entry
     val entries: List<Long> = emptyList(),
     val emails: List<String> = emptyList(),
+    // false: Android shows a number or an e-mail in the place of the name. A company counts as a name.
+    val isNamed: Boolean = true,
 )
 
 class CantReadException : IOException("Android's contacts don't answer")
@@ -65,13 +68,13 @@ fun readPeople(resolver: ContentResolver): List<Person> {
     val people = ArrayList<Person>()
     resolver.rows(
         Contacts.CONTENT_URI,
-        arrayOf(Contacts._ID, Contacts.LOOKUP_KEY, Contacts.DISPLAY_NAME_PRIMARY, Contacts.DISPLAY_NAME_ALTERNATIVE, Contacts.STARRED, Contacts.PHOTO_THUMBNAIL_URI),
+        arrayOf(Contacts._ID, Contacts.LOOKUP_KEY, Contacts.DISPLAY_NAME_PRIMARY, Contacts.DISPLAY_NAME_ALTERNATIVE, Contacts.STARRED, Contacts.PHOTO_THUMBNAIL_URI, Contacts.DISPLAY_NAME_SOURCE),
     ) {
         val id = it.getLong(0)
         val name = it.getString(2).orEmpty()
         people += Person(
             id, it.getString(1).orEmpty(), name, it.getString(3) ?: name, it.getInt(4) != 0, it.getString(5),
-            numbers[id].orEmpty(), other[id].orEmpty(), entries[id].orEmpty(), emails[id].orEmpty(),
+            numbers[id].orEmpty(), other[id].orEmpty(), entries[id].orEmpty(), emails[id].orEmpty(), it.getInt(6) >= DisplayNameSources.ORGANIZATION,
         )
     }
     return people
@@ -182,10 +185,12 @@ fun readPhoto(resolver: ContentResolver, id: Long): ByteArray? = try {
 // Which accounts take changes
 class Accounts(context: Context) {
     // Only what Android says for sure. An account that isn't in here has no synchronisation: the phone itself, a SIM card.
-    private val readOnly = ContentResolver.getSyncAdapterTypes()
-        .filter { it.authority == ContactsContract.AUTHORITY && !it.supportsUploading() }
-        .map { it.accountType }
-        .toSet()
+    private val types = ContentResolver.getSyncAdapterTypes().filter { it.authority == ContactsContract.AUTHORITY }
+    private val readOnly = types.filter { !it.supportsUploading() }.map { it.accountType }.toSet()
+    private val uploading = types.filter { it.supportsUploading() }.map { it.accountType }.toSet()
 
     fun canEdit(account: Account?) = account == null || account.type !in readOnly
+
+    // Synchronised, and it takes changes
+    fun uploads(account: Account) = account.type in uploading && account.type !in readOnly
 }

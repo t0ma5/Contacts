@@ -29,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import contacts.app.data.Field
 import contacts.app.data.Found
 import contacts.app.data.Kind
+import contacts.app.data.NewContact
 import contacts.app.data.Request
 import contacts.app.data.contactAt
 import contacts.app.data.contactFor
@@ -175,7 +176,7 @@ class OutsideTest {
     // A file that waits for a yes belongs to the app itself, not to the page that another app opened
     @Test
     fun theImportQuestionWaitsForTheApp() {
-        app.files.found = Found(Uri.parse("content://files/contacts.vcf"), 3, 0, 0, 0, "This phone")
+        app.files.found = Found(Uri.parse("content://files/contacts.vcf"), 0, 0, "This phone", List(3) { NewContact(it, "New $it", "") })
         val (code) = ask(Intent(Intent.ACTION_PICK).setType(Contacts.CONTENT_TYPE)) {
             waitForText("Anna Virtanen")
             rule.onNodeWithText("Import 3 contacts?").assertDoesNotExist()

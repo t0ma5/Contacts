@@ -1,19 +1,16 @@
 package contacts.app.data
 
 import android.content.Context
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import contacts.app.R
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-// Android has no bin for contacts. So one that is deleted is only hidden at first, and deleted for good when "Undo" is
-// gone or the app is left. If the app is stopped before that, nothing is lost.
-class Deleting(private val context: Context, private val scope: CoroutineScope, private val people: People, private val files: Files) {
+// A contact that is deleted only disappears from the lists at first. When "Undo" is gone or the app is left, it goes from
+// Android's contacts to the bin of this app. If the app is stopped before that, nothing is lost.
+class Deleting(private val context: Context, private val scope: CoroutineScope, private val people: People, private val files: Files, private val keeping: Keeping) {
     // The number of each contact and its entries
     class Batch(val contacts: List<Pair<Long, List<Long>>>)
 
@@ -42,16 +39,8 @@ class Deleting(private val context: Context, private val scope: CoroutineScope, 
         if (batch !in waiting) return
         waiting = waiting - batch
         scope.launch {
-            val failed = withContext(Dispatchers.IO) {
-                batch.contacts.count { (_, entries) ->
-                    try {
-                        !removeContact(context.contentResolver, entries)
-                    } catch (e: Exception) {
-                        Log.w("Contacts", "Not deleted", e)
-                        true
-                    }
-                }
-            }
+            val failed = batch.contacts.eachSafely { (_, entries) -> keeping.throwAway(entries) }
+            keeping.read()
             people.read()
             hidden = hidden - batch.contacts.map { it.first }.toSet()
             if (failed > 0) files.news.trySend(context.getString(R.string.not_deleted))

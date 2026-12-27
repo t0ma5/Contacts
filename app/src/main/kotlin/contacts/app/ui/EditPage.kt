@@ -51,12 +51,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import contacts.app.ContactsApp
 import contacts.app.R
 import contacts.app.data.Card
 import contacts.app.data.ChangedMeanwhileException
 import contacts.app.data.FAMILY
 import contacts.app.data.Field
 import contacts.app.data.GIVEN
+import contacts.app.data.HIDDEN
 import contacts.app.data.Kind
 import contacts.app.data.PhotoChange
 import contacts.app.data.Place
@@ -82,8 +84,16 @@ private class Start(val card: Card?, val place: Place, val placeName: String, va
 
 // known: the entries of the contact, if something was typed before Android stopped the app. If they are gone by now,
 // what was typed becomes a new contact: it must not end in another one with the same name.
-private suspend fun readStart(context: Context, page: Page, known: List<Long>?): Start? = withContext(Dispatchers.IO) {
+private suspend fun readStart(app: ContactsApp, page: Page, known: List<Long>?): Start? = withContext(Dispatchers.IO) {
+    val context: Context = app
     try {
+        if (page.lookup == HIDDEN) {
+            // It never goes to an account
+            val place = Place(null, false)
+            if (page.id == 0L) return@withContext Start(null, place, "", null)
+            val kept = app.keeping.hidden.get(page.id) ?: return@withContext null
+            return@withContext Start(kept.card, place, "", kept.photo?.let { BitmapFactory.decodeFile(it.path) }?.asImageBitmap())
+        }
         val place = newPlace(context)
         val name = placeName(context, place.account)
         if (page.id == 0L) return@withContext Start(null, place, name, null)
@@ -112,11 +122,12 @@ fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, 
     var isSaving by remember { mutableStateOf(false) }
     // Saving was tried: what is wrong is shown now
     var isChecked by rememberSaveable { mutableStateOf(false) }
+    val isHidden = page.lookup == HIDDEN
     // Another app changed it, and the user was told
     var force by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val now = readStart(context, page, draft?.entries)
+        val now = readStart(app, page, draft?.entries)
         if (now == null) {
             hands.messages.show(app.getString(R.string.cant_read))
             onClose()
@@ -151,7 +162,7 @@ fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, 
             return
         }
         if (card != null && !now.isChanged) {
-            onSaved(card.id, card.lookup)
+            onSaved(card.id, if (isHidden) HIDDEN else card.lookup)
             return
         }
         isSaving = true
@@ -160,6 +171,11 @@ fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, 
             try {
                 val (id, lookup) = withContext(Dispatchers.IO) {
                     val photo = now.photo?.let { PhotoChange.New(File(it).readBytes()) } ?: if (now.noPhoto) PhotoChange.Remove else PhotoChange.Keep
+                    if (isHidden) {
+                        val id = app.keeping.save(page.id, fields, photo)
+                        now.photo?.let { File(it).delete() }
+                        return@withContext id to HIDDEN
+                    }
                     val id = saveContact(context, card, now.before, fields, photo, force)
                     now.photo?.let { File(it).delete() }
                     // It is saved. If it can't be read now, that must not look like a failure, or it would be saved twice.
@@ -171,7 +187,7 @@ fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, 
                     }
                     id to lookup.orEmpty()
                 }
-                app.people.read()
+                if (isHidden) app.keeping.read() else app.people.read()
                 onSaved(id, lookup)
             } catch (_: ChangedMeanwhileException) {
                 force = true
@@ -207,7 +223,7 @@ fun EditPage(hands: Hands, page: Page, given: List<Field>, onClose: () -> Unit, 
         }
     }
 
-    ToolScreen(stringResource(if (page.id == 0L) R.string.new_contact else R.string.edit), ::close, {
+    ToolScreen(stringResource(if (page.id != 0L) R.string.edit else if (isHidden) R.string.new_hidden else R.string.new_contact), ::close, {
         if (draft != null && start != null) IconAction(R.drawable.ic_check, stringResource(R.string.save), ::save, enabled = !isSaving)
     }) {
         val now = draft

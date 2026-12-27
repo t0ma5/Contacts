@@ -34,15 +34,25 @@ class Work(@param:PluralsRes val text: Int, val total: Int) {
 // The contacts of the phone could not be read
 private class NoContactsException(cause: Exception) : IOException(cause)
 
-// failed: how many contacts could not be written
-class Written(val done: Int, val failed: Int)
+// failed: how many contacts could not be written. hidden: how many of those that are done are hidden ones.
+class Written(val done: Int, val failed: Int, val hidden: Int = 0)
 
-// What is in a file, before anything is saved. broken: how many can't be read.
-class Found(val uri: Uri, val total: Int, val known: Int, val leftOut: Int, val broken: Int, val place: String) {
-    val new get() = total - known
+// One of a file that isn't here yet. at: its place in the file. about: numbers and e-mails, or what is new if somebody
+// here has the same name. leftOut: how many details have no place in this app.
+class NewContact(val at: Int, val name: String, val about: String, val leftOut: Int = 0)
+
+// What is in a file, before anything is saved. known: how many are here already. broken: how many can't be read.
+class Found(val uri: Uri, val known: Int, val broken: Int, val place: String, val contacts: List<NewContact>) {
+    // Their places in the file. All of them, until the user takes some away.
+    var chosen by mutableStateOf(contacts.mapTo(HashSet<Int>()) { it.at }.toSet())
 }
 
-class Files(private val context: Context, private val scope: CoroutineScope, private val people: People) {
+// What is shared: contacts of which the user chooses the parts. photoOf: null if there is none.
+class Sharing(val name: String, val cards: List<Card>, val photoOf: (Card) -> ByteArray?)
+
+class Files(
+    private val context: Context, private val scope: CoroutineScope, private val people: People, private val keeping: Keeping, private val settings: Settings,
+) {
     var work by mutableStateOf<Work?>(null)
         private set
 
@@ -119,59 +129,68 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
     fun look(uri: Uri) = start(R.string.cant_read_file) {
         found = null
         val result = withContext(Dispatchers.IO) {
-            val here = Known(context, contacts(null))
-            var total = 0
+            // Hidden ones count too: an old file must not bring them back for all apps
+            val here = Known(context, contacts(null) + keeping.hidden.all().map { it.card })
+            val new = ArrayList<NewContact>()
             var known = 0
-            var leftOut = 0
             var broken = 0
+            var at = -1
             eachIn(uri) {
+                at++
                 if (it == null) broken++
                 if (it == null || it.fields.isEmpty()) return@eachIn
-                total++
                 if (here.has(it)) {
                     known++
                 } else {
+                    new += NewContact(at, shownName(it.fields), about(it, here), it.leftOut)
                     here.add(it.fields, it.photo != null)
-                    leftOut += it.leftOut
                 }
             }
-            Found(uri, total, known, leftOut, broken, placeName(context, newPlace(context).account))
+            Found(uri, known, broken, placeName(context, newPlace(context).account), new.sortedBy { fold(it.name) })
         }
         when {
-            result.total == 0 && result.broken > 0 -> news.trySend(text(R.string.cant_read_file))
-            result.total == 0 -> news.trySend(text(R.string.no_contacts_in_file))
-            result.new == 0 && result.broken > 0 -> news.trySend(count(R.plurals.all_known_but, result.broken))
-            result.new == 0 -> news.trySend(text(R.string.all_known))
-            else -> found = result
+            result.contacts.isNotEmpty() -> found = result
+            result.known == 0 && result.broken > 0 -> news.trySend(text(R.string.cant_read_file))
+            result.known == 0 -> news.trySend(text(R.string.no_contacts_in_file))
+            result.broken > 0 -> news.trySend(count(R.plurals.all_known_but, result.broken))
+            else -> news.trySend(text(R.string.all_known))
         }
     }
 
+    private fun about(contact: Incoming, here: Known): String {
+        fun words(field: Field) = if (field.kind == Kind.DATE) Day.parse(field.value)?.inWords() ?: field.value else field.values.filter { it.isNotBlank() }.joinToString(" ")
+        val missing = here.missing(contact)
+        val fields = missing?.fields ?: contact.fields.filter { it.kind == Kind.PHONE || it.kind == Kind.EMAIL }
+        val all = fields.map(::words) + if (missing?.photo == true) listOf(text(R.string.photo)) else emptyList()
+        val some = oneLine(all.joinToString(", ")).take(200)
+        val about = if (missing == null) some else context.getString(R.string.import_differs, some)
+        return if (contact.isHidden) listOf(text(R.string.hidden), about).filter { it.isNotEmpty() }.joinToString(" · ") else about
+    }
+
+    // Only those that are chosen
     fun import(file: Found) {
+        val chosen = file.chosen
         found = null
         start(R.string.import_failed) {
-            val now = Work(R.plurals.importing, file.new)
+            val now = Work(R.plurals.importing, chosen.size)
             work = now
             var saved = 0
             var failed = 0
             try {
                 withContext(Dispatchers.IO) {
-                    val here = Known(context, contacts(null))
                     val place = newPlace(context)
                     val groups by lazy(LazyThreadSafetyMode.NONE) { GroupFinder(context, place.account) }
+                    var at = -1
                     eachIn(file.uri) { contact ->
-                        if (contact == null || contact.fields.isEmpty() || here.has(contact)) return@eachIn
-                        // A contact without its group is better than none
-                        val inGroups = contact.groups.mapNotNull { title ->
-                            try {
-                                groups.find(title)
-                            } catch (e: Exception) {
-                                Log.w("Contacts", "No group", e)
-                                null
-                            }
-                        }
+                        at++
+                        if (at !in chosen) return@eachIn
                         try {
-                            addContact(context, place, contact.fields, contact.photo?.let(::fittingPhoto), contact.starred, inGroups)
-                            here.add(contact.fields, contact.photo != null)
+                            when {
+                                // The file isn't the same any more
+                                contact == null -> throw IOException("Can't read it now")
+                                contact.isHidden -> keeping.add(contact)
+                                else -> addContact(context, place, contact.fields, contact.photo?.let(::fittingPhoto), contact.starred, contact.groups.mapNotNull { groups.findOrNull(it) })
+                            }
                             saved++
                         } catch (e: Exception) {
                             // One that Android refuses doesn't stop the others
@@ -183,7 +202,7 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                 }
             } finally {
                 // Also after Cancel or an error in the middle of the file: what is saved stays
-                val all = file.new
+                val all = chosen.size
                 news.trySend(
                     when {
                         saved == all -> count(R.plurals.imported, saved)
@@ -192,9 +211,14 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
                     },
                 )
                 people.refresh()
+                // Also after Cancel, so not in here
+                scope.launch { keeping.read() }
             }
         }
     }
+
+    // Hidden ones are in files with all contacts only, and only if the user wants that
+    private fun hiddenOnes() = if (settings.hiddenInFiles) keeping.hidden.all() else emptyList()
 
     // Writes all contacts, or those with these numbers
     suspend fun write(out: OutputStream, ids: Collection<Long>?, now: Work? = null): Written {
@@ -212,12 +236,28 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
             if (bytes == null) failed++ else out.write(bytes)
             if (now != null) now.done++
         }
-        return Written(cards.size - failed, failed)
+        val done = cards.size - failed
+        var hidden = 0
+        if (ids == null) for (kept in hiddenOnes()) {
+            currentCoroutineContext().ensureActive()
+            val bytes = try {
+                // Marked, so this app hides them again when the file is imported
+                cardBytes(toVCard(context, kept.card, kept.photo?.readBytes()).apply { addExtendedProperty(HIDDEN_MARK, "1") })
+            } catch (e: Exception) {
+                Log.w("Contacts", "Can't write a hidden one", e)
+                failed++
+                continue
+            }
+            out.write(bytes)
+            hidden++
+            if (now != null) now.done++
+        }
+        return Written(done + hidden, failed, hidden)
     }
 
     fun export(uri: Uri, ids: Collection<Long>?) {
         val began = start(R.string.export_failed) {
-            val now = Work(R.plurals.exporting, ids?.size ?: people.rows?.size ?: 0)
+            val now = Work(R.plurals.exporting, ids?.size ?: ((people.rows?.size ?: 0) + if (settings.hiddenInFiles) keeping.hiddenRows?.size ?: 0 else 0))
             work = now
             var complete = false
             try {
@@ -258,14 +298,29 @@ class Files(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    // A file that other apps can read, null if it failed
-    suspend fun toShare(ids: Collection<Long>, name: String): Uri? = withContext(Dispatchers.IO) {
+    // What there is to share. null: it can't be read.
+    suspend fun sharing(ids: Collection<Long>, name: String): Sharing? = withContext(Dispatchers.IO) {
+        try {
+            Sharing(name, contacts(ids)) { if (it.hasPhoto) readPhoto(context.contentResolver, it.id) else null }.takeIf { it.cards.isNotEmpty() }
+        } catch (e: IOException) {
+            Log.w("Contacts", "Nothing to share", e)
+            null
+        }
+    }
+
+    // A file that other apps can read, null if it failed. The groups and the star say something about the user, not
+    // about the contact, so they are never in it.
+    suspend fun toShare(what: Sharing, withPhoto: Boolean, keep: (Field) -> Boolean): Uri? = withContext(Dispatchers.IO) {
         try {
             val folder = File(File(context.cacheDir, "share"), System.currentTimeMillis().toString()).apply { mkdirs() }
-            val safe = name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.trim().take(60).ifEmpty { "contacts" }
+            val safe = what.name.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.trim().take(60).ifEmpty { "contacts" }
             val file = File(folder, "$safe.vcf")
-            val written = file.outputStream().buffered().use { write(it, ids) }
-            if (written.failed > 0) throw IOException("${written.failed} not written")
+            file.outputStream().buffered().use { out ->
+                for (card in what.cards) {
+                    ensureActive()
+                    out.write(cardBytes(toVCard(context, card.only(keep), if (withPhoto) what.photoOf(card) else null)))
+                }
+            }
             FileProvider.getUriForFile(context, context.packageName + ".files", file)
         } catch (e: CancellationException) {
             throw e

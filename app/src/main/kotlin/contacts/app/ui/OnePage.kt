@@ -48,6 +48,7 @@ import contacts.app.data.DEPARTMENT
 import contacts.app.data.Day
 import contacts.app.data.Field
 import contacts.app.data.Kind
+import contacts.app.data.Person
 import contacts.app.data.TITLE
 import contacts.app.data.contactWith
 import contacts.app.data.findContact
@@ -162,6 +163,8 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
                 listOfNotNull(
                     Choice(R.string.share) { hands.share(listOf(card.id), card.name) },
                     Choice(R.string.code) { open(Page(Kinds.CODE, card.id, card.lookup)) },
+                    Choice(R.string.groups) { hands.grouping = listOf(person(card)) },
+                    Choice(R.string.hide) { hands.hiding = listOf(person(card)) },
                     if (done.parts.size < 2) null else Choice(R.string.separate) { askSeparate = true },
                     Choice(R.string.delete) {
                         onDeleted()
@@ -172,7 +175,7 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
         }
     }) {
         when {
-            done != null -> Whole(hands, done)
+            done != null -> WholeCard(hands, done.card, done.photo, done.places.joinToString("\n"))
             found == Reading.Failed -> FailedPage(stringResource(R.string.cant_read), Action(stringResource(R.string.again)) { tries++ })
         }
     }
@@ -184,15 +187,18 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
     }
 }
 
+// As far as the boxes for groups and hiding need it
+private fun person(card: Card) = Person(card.id, card.lookup, card.name, card.name, card.starred, null, emptyList(), emptyList(), card.entries.map { it.id })
+
+// places: where it is kept
 @Composable
-private fun Whole(hands: Hands, reading: Reading.Done) {
-    val card = reading.card
+fun WholeCard(hands: Hands, card: Card, photo: ImageBitmap?, places: String) {
     val name = card.name.ifBlank { stringResource(R.string.no_name) }
     val fields = remember(card) { card.visible().filter { it.kind != Kind.NAME } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.page().padding(bottom = 24.dp)) {
-            if (reading.photo != null) {
-                Tile(reading.photo, name, 160.dp, Modifier.padding(start = SidePadding, top = 8.dp, bottom = 8.dp))
+            if (photo != null) {
+                Tile(photo, name, 160.dp, Modifier.padding(start = SidePadding, top = 8.dp, bottom = 8.dp))
             }
             Text(
                 name, Modifier.padding(horizontal = SidePadding, vertical = 12.dp).semantics { heading() },
@@ -204,7 +210,7 @@ private fun Whole(hands: Hands, reading: Reading.Done) {
                 Quiet(card.groups.joinToString(", "))
             }
             Group(R.string.kept_in)
-            Quiet(reading.places.joinToString("\n"))
+            Quiet(places)
         }
     }
 }
@@ -227,7 +233,7 @@ private fun opens(field: Field): Intent? = when (field.kind) {
     else -> null
 }
 
-private fun textOf(field: Field): String = when (field.kind) {
+fun textOf(field: Field): String = when (field.kind) {
     Kind.DATE -> Day.parse(field.value)?.inWords() ?: field.value
     Kind.WORK -> listOf(field.values[TITLE], field.values[DEPARTMENT], field.values[COMPANY]).filter { it.isNotBlank() }.joinToString("\n")
     Kind.ADDRESS -> {

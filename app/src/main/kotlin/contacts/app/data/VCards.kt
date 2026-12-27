@@ -45,6 +45,11 @@ private const val SERVICE = "X-SERVICE-TYPE"
 private const val STARRED = "X-ANDROID-STARRED"
 private const val ANDROID = "X-ANDROID-CUSTOM"
 
+// Only this app knows these: a hidden contact, and where one of the bin was kept before
+const val HIDDEN_MARK = "X-CONTACTS-HIDDEN"
+const val KEPT_NAME = "X-CONTACTS-ACCOUNT"
+const val KEPT_TYPE = "X-CONTACTS-ACCOUNT-TYPE"
+
 // Apple writes this year for "not known", and older files have no other way either
 private const val NO_YEAR = 1604
 private const val OMIT_YEAR = "X-APPLE-OMIT-YEAR"
@@ -204,10 +209,10 @@ private class Postal(private val values: List<String>) {
 }
 
 // A contact from a file. leftOut: how many details this app has no place for.
-class Incoming(val fields: List<Field>, val groups: List<String>, val photo: ByteArray?, val starred: Boolean, val leftOut: Int)
+class Incoming(val fields: List<Field>, val groups: List<String>, val photo: ByteArray?, val starred: Boolean, val leftOut: Int, val isHidden: Boolean = false)
 
 private val Unimportant = setOf(
-    "X-ABLABEL", "X-ABADR", "X-ABUID", "X-ABSHOWAS", "X-PRODID", "X-IMAGEHASH", "X-IMAGETYPE", "X-SHARED-PHOTO-DISPLAY-PREF", STARRED,
+    "X-ABLABEL", "X-ABADR", "X-ABUID", "X-ABSHOWAS", "X-PRODID", "X-IMAGEHASH", "X-IMAGETYPE", "X-SHARED-PHOTO-DISPLAY-PREF", STARRED, HIDDEN_MARK, KEPT_NAME, KEPT_TYPE,
 )
 
 fun fromVCard(card: VCard): Incoming {
@@ -303,22 +308,27 @@ fun fromVCard(card: VCard): Incoming {
     }
     titles.mapTo(fields) { Field(Kind.WORK, listOf("", "", it.second)) }
     if (notes.isNotEmpty()) fields += Field(Kind.NOTE, listOf(notes.joinToString("\n\n")))
-    nameOf(card, companies.map { it.second[COMPANY] })?.let { fields.add(0, it) }
+    // A contact without a name has something else in its place, and that must not become its name
+    val others = fields.filter { it.kind == Kind.EMAIL }.map { it.value } + companies.map { it.second[COMPANY] } +
+        // Many files have no other name than these. Only if the file says that there is none.
+        if (card.structuredName == null) emptyList() else fields.filter { it.kind == Kind.NICKNAME || it.kind == Kind.WORK }.flatMap { it.values }
+    nameOf(card, others, fields.filter { it.kind == Kind.PHONE }.map { plainNumber(it.value) })?.let { fields.add(0, it) }
     val whole = fields.filterNot { it.isEmpty }.distinctBy { listOf(it.kind, it.values, it.type, it.label) }
-    return Incoming(whole, groups.toList(), photo, card.getExtendedProperty(STARRED)?.value == "1", leftOut)
+    return Incoming(whole, groups.toList(), photo, card.getExtendedProperty(STARRED)?.value == "1", leftOut, card.getExtendedProperty(HIDDEN_MARK)?.value == "1")
 }
 
 // Spaces around names would break the sorting (Fossify Contacts, pull request 574)
-private fun nameOf(card: VCard, companies: List<String>): Field? {
+// others, numbers: what such a file has as the name of a contact without one
+private fun nameOf(card: VCard, others: List<String>, numbers: List<String>): Field? {
     val name = card.structuredName
     if (name != null) {
         fun all(parts: List<String?>) = parts.mapNotNull { it?.trim()?.ifEmpty { null } }.joinToString(" ")
         val values = listOf(all(name.prefixes), name.given.orEmpty().trim(), all(name.additionalNames), name.family.orEmpty().trim(), all(name.suffixes))
         if (values.any { it.isNotEmpty() }) return Field(Kind.NAME, values)
     }
-    // Some files have only the whole name (Fossify Contacts, pull request 497). For a company that is no name.
+    // Some files have only the whole name (Fossify Contacts, pull request 497). For a company that is no name, nor is a number.
     val whole = card.formattedName?.value.orEmpty().trim()
-    return if (whole in companies) null else splitName(whole)
+    return if (whole in others || numbers.any { sameNumber(it, plainNumber(whole)) }) null else splitName(whole)
 }
 
 // null: there is none

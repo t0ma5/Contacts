@@ -9,6 +9,7 @@ import contacts.app.data.Card
 import contacts.app.data.FAMILY
 import contacts.app.data.Field
 import contacts.app.data.GIVEN
+import contacts.app.data.HIDDEN_MARK
 import contacts.app.data.Incoming
 import contacts.app.data.Kind
 import contacts.app.data.Known
@@ -19,6 +20,7 @@ import ezvcard.io.text.VCardReader
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -157,6 +159,42 @@ class VCardTest {
         val fields = file("FN:Bakery", "ORG:Bakery", "TEL;TYPE=WORK:1").fields
         assertFalse(fields.any { it.kind == Kind.NAME })
         assertEquals("Bakery", fields.single { it.kind == Kind.WORK }.value)
+    }
+
+    // Android calls a contact without a name by its number, and an export has that as the name
+    @Test
+    fun numberIsNoName() {
+        val phone = Field(Kind.PHONE, listOf("040 123 4567"))
+        assertEquals(listOf(phone), read(text(card(phone, name = "040 123 4567"))).fields)
+        assertFalse(file("FN:+358401234567", "TEL:040 123 4567").fields.any { it.kind == Kind.NAME })
+        assertFalse(file("FN:a@example.com", "EMAIL:a@example.com").fields.any { it.kind == Kind.NAME })
+        // This app's own files say that there is no name
+        val nickname = Field(Kind.NICKNAME, listOf("Ann"))
+        assertEquals(listOf(nickname), read(text(card(nickname, name = "Ann"))).fields)
+        // Others have no better name
+        assertEquals("Ann", file("FN:Ann", "NICKNAME:Ann", "TEL:1").fields.first { it.kind == Kind.NAME }.values[GIVEN])
+        assertEquals("Anna", file("FN:Anna", "TEL:040 123 4567").fields.first().values[GIVEN])
+    }
+
+    @Test
+    fun hiddenMark() {
+        val marked = toVCard(context, card(Field(Kind.PHONE, listOf("1"))), null).apply { addExtendedProperty(HIDDEN_MARK, "1") }
+        val back = read(cardBytes(marked).toString(Charsets.UTF_8))
+        assertTrue(back.isHidden)
+        assertEquals(0, back.leftOut)
+        assertFalse(read(text(card(Field(Kind.PHONE, listOf("1"))))).isHidden)
+    }
+
+    // The page before an import tells why somebody who seems to be here is new
+    @Test
+    fun whatIsMissing() {
+        val name = Field(Kind.NAME, listOf("", "Anna", "", "Virtanen", ""))
+        val known = Known(context, listOf(card(name), card(name, Field(Kind.PHONE, listOf("040 1")))))
+        val missing = known.missing(file("N:Virtanen;Anna;;;", "TEL:040 1", "NOTE:New"))!!
+        assertEquals(listOf("New"), missing.fields.map { it.value })
+        assertFalse(missing.photo)
+        assertNull(known.missing(file("N:Korhonen;Anna;;;", "TEL:040 1")))
+        assertNull(known.missing(file("N:;;;;", "TEL:040 1")))
     }
 
     // Fossify Contacts, pull request 574

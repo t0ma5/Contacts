@@ -25,6 +25,9 @@ class Settings(context: Context) {
     var backupFolder by Saved(store, "backupFolder", "")
     var backupTime by Saved(store, "backupTime", 0L)
 
+    // Hidden contacts are in backups and exports too. Otherwise they are lost with the app.
+    var hiddenInFiles by Saved(store, "hiddenInFiles", true)
+
     // What was in the last file, to see whether something changed
     var backupHash by Saved(store, "backupHash", "")
     var backupFile by Saved(store, "backupFile", "")

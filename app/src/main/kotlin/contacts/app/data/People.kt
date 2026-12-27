@@ -40,6 +40,8 @@ class People(private val context: Context, scope: CoroutineScope, private val se
     // null: not read yet
     var rows by mutableStateOf<List<Row>?>(null)
         private set
+    var groups by mutableStateOf<List<ContactGroup>>(emptyList())
+        private set
     var failed by mutableStateOf(false)
         private set
     var canRead by mutableStateOf(allowed())
@@ -90,7 +92,7 @@ class People(private val context: Context, scope: CoroutineScope, private val se
         val last = settings.sortByLast
         val found = withContext(Dispatchers.IO) {
             try {
-                arrange(readPeople(context.contentResolver), last)
+                arrange(readPeople(context.contentResolver), last) to readGroups(context)
             } catch (e: Exception) {
                 // Access can be taken away at any time, and the contacts of some phones fail in their own ways
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -99,7 +101,10 @@ class People(private val context: Context, scope: CoroutineScope, private val se
             }
         }
         // What was there before stays on the screen
-        if (found != null) rows = found
+        if (found != null) {
+            rows = found.first
+            groups = found.second
+        }
         failed = found == null
         changes++
     }

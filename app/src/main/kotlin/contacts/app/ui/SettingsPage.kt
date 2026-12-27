@@ -32,6 +32,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val REPOSITORY = "https://github.com/t0ma5/Contacts"
@@ -59,6 +60,7 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                 Setting(R.string.sort_last, null, settings.sortByLast) {
                     settings.sortByLast = it
                     app.people.refresh()
+                    app.scope.launch { app.keeping.read() }
                 }
                 Setting(R.string.show_last_first, R.string.show_last_first_note, settings.showLastFirst) { settings.showLastFirst = it }
                 Setting(R.string.show_numbers, null, settings.showNumbers) { settings.showNumbers = it }
@@ -80,6 +82,10 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                         },
                     ) { backUp(app, always = true) }
                     Press(stringResource(R.string.backup_off), stringResource(R.string.backup_off_note)) { app.backup.turnOff() }
+                }
+
+                if (!app.keeping.hiddenRows.isNullOrEmpty() || !settings.hiddenInFiles) {
+                    Setting(R.string.hidden_in_files, R.string.hidden_in_files_note, settings.hiddenInFiles) { settings.hiddenInFiles = it }
                 }
 
                 if (app.people.canRead) {

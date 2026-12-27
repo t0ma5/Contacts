@@ -9,13 +9,18 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.GroupMembership
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,12 +28,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +89,7 @@ class ScreenTest {
     private fun waitForText(text: String) = waitFor { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     private fun ready(count: Int = 42) = waitFor { app.people.rows?.size == count }
     private fun press(label: String) = rule.onNodeWithContentDescription(label).performClick()
+    private fun clickable(text: String) = rule.onNode(hasText(text) and hasClickAction())
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
 
     private fun picture(name: String): Bitmap {
@@ -205,6 +216,37 @@ class ScreenTest {
         rule.mainClock.advanceTimeBy(20_000)
         waitFor { fake.count("contacts", "display_name = 'Anna Virtanen'") == 0 }
         ready(41)
+        // Not quite: it is in the bin
+        waitFor { app.keeping.inBin?.size == 1 }
+        press("Menu")
+        clickable("Bin").performClick()
+        waitForText("Deleted for good in 30 days")
+        picture("bin")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("040 123 4567")
+        picture("bin-one")
+        clickable("Restore").performClick()
+        ready(42)
+        waitForText("The bin is empty")
+        assertEquals(1, fake.count("contacts", "display_name = 'Anna Virtanen' AND starred = 1"))
+    }
+
+    @Test
+    fun emptyTheBin() {
+        deleteAnna()
+        rule.mainClock.advanceTimeBy(20_000)
+        waitFor { app.keeping.inBin?.size == 1 }
+        press("Menu")
+        clickable("Bin").performClick()
+        waitForText("Deleted for good in 30 days")
+        press("Menu")
+        clickable("Empty bin").performClick()
+        waitForText("Delete 1 contact?")
+        // Nothing happens before the yes
+        assertEquals(1, app.keeping.bin.all().size)
+        clickable("Delete").performClick()
+        waitForText("The bin is empty")
+        assertEquals(0, app.keeping.bin.all().size)
     }
 
     @Test
@@ -223,6 +265,236 @@ class ScreenTest {
         rule.runOnUiThread { app.files.look(file) }
         waitForText("All contacts of this file are here already")
         assertEquals(43, fake.count("contacts"))
+    }
+
+    private fun open(text: String) {
+        val file = Uri.parse("content://files/some.vcf")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(file) { ByteArrayInputStream(text.toByteArray()) }
+        rule.runOnUiThread { app.files.look(file) }
+    }
+
+    private fun card(name: String, vararg lines: String) =
+        (listOf("BEGIN:VCARD", "VERSION:3.0", "N:${name.substringAfter(' ')};${name.substringBefore(' ')};;;", "FN:$name") + lines + "END:VCARD").joinToString("\r\n", postfix = "\r\n")
+
+    @Test
+    fun importSome() {
+        ready()
+        open(card("Matti Korhonen", "TEL:050 765 4321") + card("Anna Virtanen", "TEL:040 123 4567", "NOTE:Sings") + card("Ulla Uusi", "TEL:045 1") + card("Olli Uusi", "TEL:045 2"))
+        waitForText("Import 3 contacts?")
+        // Why Anna counts as new
+        rule.onNodeWithText("Is here, but without: Sings").assertExists()
+        rule.onNodeWithText("Matti Korhonen").assertDoesNotExist()
+        picture("import-some")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        rule.onNodeWithText("Olli Uusi").performClick()
+        waitForText("Import 1 contact?")
+        clickable("Import").performClick()
+        ready(43)
+        waitForText("1 contact imported")
+        assertEquals(1, fake.count("contacts", "display_name = 'Ulla Uusi'"))
+        assertEquals(0, fake.count("contacts", "display_name = 'Olli Uusi'"))
+        assertEquals(1, fake.count("contacts", "display_name = 'Anna Virtanen'"))
+    }
+
+    @Test
+    fun importNothing() {
+        ready()
+        open(card("Ulla Uusi", "TEL:045 1") + card("Olli Uusi", "TEL:045 2"))
+        waitForText("Import 2 contacts?")
+        // The first row is for all of them
+        rule.onNode(hasText("All") and hasClickAction()).performClick()
+        waitForText("Import 0 contacts?")
+        clickable("Import").assertIsNotEnabled()
+        clickable("Cancel").performClick()
+        rule.onNodeWithText("Matti Korhonen").assertExists()
+        assertEquals(42, fake.count("contacts"))
+    }
+
+    private fun openAnna() {
+        ready()
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Kept in")
+    }
+
+    @Test
+    fun hideEditAndShow() {
+        openAnna()
+        press("Menu")
+        clickable("Hide").performClick()
+        waitForText("Hide 1 contact?")
+        picture("hide")
+        clickable("Hide").performClick()
+        // The page closes by itself
+        ready(41)
+        waitForText("1 contact is hidden. You find it in the menu of the list.")
+        assertEquals(0, fake.count("contacts", "display_name = 'Anna Virtanen'"))
+        press("Menu")
+        clickable("Hidden contacts").performClick()
+        waitForText("Anna Virtanen")
+        picture("hidden")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Only in this app")
+        press("Edit")
+        waitForText("First name")
+        rule.onNodeWithText("040 123 4567").performTextInput("9")
+        press("Save")
+        waitForText("Only in this app")
+        // Nothing of it goes to Android
+        assertEquals(41, fake.count("contacts"))
+        assertTrue(app.keeping.hidden.all().single().card.of(contacts.app.data.Kind.PHONE).single().value.contains("9"))
+        press("Menu")
+        clickable("Show again").performClick()
+        ready(42)
+        waitForText("No hidden contacts")
+        assertEquals(1, fake.count("contacts", "display_name = 'Anna Virtanen' AND starred = 1"))
+    }
+
+    // It must not become a contact for all apps, not even on a new phone
+    @Test
+    fun hiddenOnesSurviveInAFile() {
+        openAnna()
+        rule.runOnUiThread { app.scope.launch { withContext(Dispatchers.IO) { app.keeping.hide(listOf(1)) }; app.keeping.read(); app.people.read() } }
+        ready(41)
+        val file = Uri.parse("content://files/out.vcf")
+        val out = ByteArrayOutputStream()
+        shadowOf(app.contentResolver).registerOutputStream(file, out)
+        rule.runOnUiThread { app.files.export(file, null) }
+        waitForText("42 contacts exported")
+        val text = out.toString("UTF-8")
+        // Here already, although hidden
+        open(text)
+        waitForText("All contacts of this file are here already")
+        app.keeping.hidden.remove(app.keeping.hidden.all().single().id)
+        open(text)
+        waitForText("Import 1 contact?")
+        rule.onNodeWithText("Hidden · 040 123 4567").assertExists()
+        clickable("Import").performClick()
+        waitFor { app.keeping.hiddenRows?.size == 1 }
+        assertEquals(41, fake.count("contacts"))
+        // The user can leave them out
+        app.settings.hiddenInFiles = false
+        val second = ByteArrayOutputStream()
+        shadowOf(app.contentResolver).registerOutputStream(file, second)
+        rule.runOnUiThread { app.files.export(file, null) }
+        waitForText("41 contacts exported")
+        assertFalse("Anna" in second.toString("UTF-8"))
+    }
+
+    @Test
+    fun groups() {
+        ready()
+        clickable("Groups").performClick()
+        waitForText("No groups yet")
+        press("New group")
+        waitForText("Name of the group")
+        clickable("Create").performClick()
+        waitForText("Type a name")
+        field("Name of the group").performTextInput("Choir")
+        clickable("Create").performClick()
+        // It is opened at once
+        waitForText("Nobody in this group")
+        clickable("Add contacts").performClick()
+        waitForText("0 selected")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        press("Search")
+        field("Search").performTextInput("matti")
+        rule.waitForIdle()
+        rule.onNodeWithText("Matti Korhonen").performClick()
+        press("Close search")
+        // Also the one that the search didn't show
+        waitForText("2 selected")
+        picture("members")
+        press("Add to Choir")
+        waitFor { app.people.groups.single().members.size == 2 }
+        waitForText("Matti Korhonen")
+        picture("group")
+        rule.onNodeWithText("Matti Korhonen").performTouchInput { longClick() }
+        rule.waitForIdle()
+        press("Menu")
+        clickable("Remove from group").performClick()
+        waitFor { app.people.groups.single().members == setOf(1L) }
+        waitForText("Removed from Choir")
+        rule.onNodeWithText("Undo").performClick()
+        waitFor { app.people.groups.single().members.size == 2 }
+        press("Menu")
+        clickable("Rename").performClick()
+        waitForText("Rename group")
+        field("Name of the group").performTextReplacement("Old choir")
+        clickable("Rename").performClick()
+        waitForText("Old choir")
+        press("Back")
+        waitForText("2 contacts")
+        picture("groups")
+        rule.onNodeWithText("Old choir").performClick()
+        waitForText("Matti Korhonen")
+        press("Menu")
+        clickable("Delete group").performClick()
+        waitForText("No groups yet")
+        // Nobody is gone
+        assertEquals(42, fake.count("contacts"))
+        rule.onNodeWithText("Undo").performClick()
+        waitForText("2 contacts")
+    }
+
+    @Test
+    fun groupsOfAContact() {
+        fake.db.execSQL("INSERT INTO groups (_id, title) VALUES (1, 'Choir'), (2, 'Family')")
+        fake.row(1, GroupMembership.CONTENT_ITEM_TYPE, "data1" to "1")
+        rule.runOnUiThread { app.people.refresh() }
+        waitFor { app.people.groups.size == 2 }
+        openAnna()
+        rule.onNodeWithText("Choir").assertExists()
+        press("Menu")
+        clickable("Groups").performClick()
+        waitForText("New group")
+        picture("groups-box")
+        clickable("Choir").performClick()
+        clickable("Family").performClick()
+        clickable("Done").performClick()
+        waitFor { app.people.groups.map { it.members.size } == listOf(0, 1) }
+        waitForText("Family")
+        rule.onNodeWithText("Choir").assertDoesNotExist()
+    }
+
+    @Test
+    fun shareOnlyTheNumber() {
+        fake.row(1, Email.CONTENT_ITEM_TYPE, "data1" to "anna@example.com", "data2" to "1")
+        fake.db.execSQL("INSERT INTO groups (_id, title) VALUES (1, 'Difficult people')")
+        fake.row(1, GroupMembership.CONTENT_ITEM_TYPE, "data1" to "1")
+        openAnna()
+        press("Menu")
+        clickable("Share").performClick()
+        waitForText("What to share?")
+        picture("share")
+        rule.onNode(hasText("anna@example.com") and isToggleable()).performClick()
+        clickable("Share").performClick()
+        waitFor { File(app.cacheDir, "share").walk().any { it.extension == "vcf" } }
+        waitFor { shadowOf(rule.activity).peekNextStartedActivity() != null }
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(rule.activity).nextStartedActivity.action)
+        val text = File(app.cacheDir, "share").walk().single { it.extension == "vcf" }.readText()
+        assertTrue(text, "040 123 4567" in text && "Virtanen" in text)
+        // Neither what was left out nor what the user thinks of her
+        assertFalse(text, "anna@example.com" in text || "Difficult" in text || "STARRED" in text)
+    }
+
+    @Test
+    fun cleanUpLists() {
+        fake.add("Nora", "Numberless")
+        val nameless = fake.add("", "", "044 9")
+        fake.db.execSQL("DELETE FROM rows WHERE raw_contact_id = $nameless AND mimetype = '${StructuredName.CONTENT_ITEM_TYPE}'")
+        rule.runOnUiThread { app.people.refresh() }
+        ready(44)
+        press("Menu")
+        clickable("Clean up").performClick()
+        waitForText("No duplicates found")
+        clickable("No number").performClick()
+        waitForText("Nora Numberless")
+        rule.onNodeWithText("Anna Virtanen").assertDoesNotExist()
+        rule.onNodeWithText("044 9").assertDoesNotExist()
+        picture("clean")
+        clickable("No name").performClick()
+        waitForText("044 9")
+        rule.onNodeWithText("Nora Numberless").assertDoesNotExist()
     }
 
     @Test
@@ -253,7 +525,7 @@ class ScreenTest {
         rule.runOnUiThread { app.people.refresh() }
         ready(43)
         press("Menu")
-        rule.onNodeWithText("Duplicates").performClick()
+        rule.onNodeWithText("Clean up").performClick()
         waitForText("Same number")
     }
 
@@ -326,6 +598,14 @@ class ScreenTest {
         rule.onNodeWithText("QR code").performClick()
         waitFor { rule.onAllNodes(hasContentDescription("QR code of Anna Virtanen")).fetchSemanticsNodes().isNotEmpty() }
         picture("code")
+        clickable("Choose what is in it").performClick()
+        waitForText("What is in the code?")
+        rule.onNode(hasText("040 123 4567") and isToggleable()).performClick()
+        clickable("Done").performClick()
+        // Only the name is left, and it can be changed again
+        waitFor { rule.onAllNodes(hasText("What is in the code?")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithContentDescription("QR code of Anna Virtanen").assertExists()
+        clickable("Choose what is in it").assertExists()
     }
 
     @Test

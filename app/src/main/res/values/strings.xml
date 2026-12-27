@@ -46,11 +46,93 @@
     <string name="copied">Copied</string>
     <string name="add_favorite">Add to favorites</string>
     <string name="remove_favorite">Remove from favorites</string>
-    <string name="groups">Groups</string>
     <string name="kept_in">Kept in</string>
     <string name="this_phone">This phone</string>
     <string name="account_name">%1$s, %2$s</string>
     <string name="cant_share">The contacts could not be shared</string>
+    <string name="photo">photo</string>
+    <string name="photo_title">Photo</string>
+    <string name="what_to_share">What to share?</string>
+    <string name="name_always">The name is always in it.</string>
+
+    <!-- Groups -->
+    <string name="groups">Groups</string>
+    <string name="new_group">New group</string>
+    <string name="rename_group">Rename group</string>
+    <string name="group_name">Name of the group</string>
+    <string name="create">Create</string>
+    <string name="rename">Rename</string>
+    <string name="group_no_name">Type a name</string>
+    <string name="group_taken">There is a group with this name already</string>
+    <string name="no_groups">No groups yet</string>
+    <string name="nobody_in_group">Nobody in this group</string>
+    <string name="all_in_group">All contacts are in this group</string>
+    <string name="add_contacts">Add contacts</string>
+    <string name="add_to_group">Add to %1$s</string>
+    <string name="take_out">Remove from group</string>
+    <string name="delete_group">Delete group</string>
+    <string name="group_added">Added to %1$s</string>
+    <string name="group_taken_out">Removed from %1$s</string>
+    <string name="group_deleted">%1$s is deleted. The contacts are still there.</string>
+    <plurals name="group_refused">
+        <item quantity="one">%,d contact can\'t be in this group. Android or another app doesn\'t allow it.</item>
+        <item quantity="other">%,d contacts can\'t be in this group. Android or another app doesn\'t allow it.</item>
+    </plurals>
+    <plurals name="contacts">
+        <item quantity="one">%,d contact</item>
+        <item quantity="other">%,d contacts</item>
+    </plurals>
+
+    <!-- Hidden contacts -->
+    <string name="hidden">Hidden</string>
+    <string name="hidden_contacts">Hidden contacts</string>
+    <string name="no_hidden">No hidden contacts</string>
+    <string name="new_hidden">New hidden contact</string>
+    <string name="only_here">Only in this app</string>
+    <string name="hide">Hide</string>
+    <string name="show_again">Show again</string>
+    <plurals name="hide_title">
+        <item quantity="one">Hide %,d contact?</item>
+        <item quantity="other">Hide %,d contacts?</item>
+    </plurals>
+    <string name="hide_text">Only this app has hidden contacts. Other apps don\'t see them: when somebody calls, your phone shows the number without a name. They also disappear from the account they are kept in, for example Google.\n\nIf you remove this app, they are lost, unless you have a backup or an export of them.</string>
+    <string name="hide_text_no_backup">Only this app has hidden contacts. Other apps don\'t see them: when somebody calls, your phone shows the number without a name. They also disappear from the account they are kept in, for example Google.\n\nIf you remove this app, they are lost. Your settings leave them out of backups.</string>
+    <plurals name="hidden_now">
+        <item quantity="one">%,d contact is hidden. You find it in the menu of the list.</item>
+        <item quantity="other">%,d contacts are hidden. You find them in the menu of the list.</item>
+    </plurals>
+    <plurals name="shown_again">
+        <item quantity="one">All apps can see %,d contact again</item>
+        <item quantity="other">All apps can see %,d contacts again</item>
+    </plurals>
+    <plurals name="kept_failed">
+        <item quantity="one">This didn\'t work for %,d contact. It is still where it was.</item>
+        <item quantity="other">This didn\'t work for %,d contacts. They are still where they were.</item>
+    </plurals>
+    <string name="hidden_in_files">Hidden contacts in backups</string>
+    <string name="hidden_in_files_note">Also when you export all contacts. Everyone who has the file can read them. Without it they are lost if you remove this app.</string>
+
+    <!-- The bin -->
+    <string name="bin">Bin</string>
+    <string name="bin_empty">The bin is empty</string>
+    <string name="empty_bin">Empty bin</string>
+    <string name="restore">Restore</string>
+    <string name="delete_for_good">Delete for good</string>
+    <string name="delete_for_good_text">This can\'t be undone.</string>
+    <plurals name="days_left">
+        <item quantity="one">Deleted for good in %,d day</item>
+        <item quantity="other">Deleted for good in %,d days</item>
+    </plurals>
+    <plurals name="restored">
+        <item quantity="one">%,d contact is back</item>
+        <item quantity="other">%,d contacts are back</item>
+    </plurals>
+
+    <!-- Clean up -->
+    <string name="clean_up">Clean up</string>
+    <string name="no_number">No number</string>
+    <string name="all_have_number">All contacts have a number</string>
+    <string name="all_have_name">All contacts have a name</string>
 
     <!-- Duplicates -->
     <string name="duplicates">Duplicates</string>
@@ -75,8 +157,10 @@
     <!-- QR code -->
     <string name="code">QR code</string>
     <string name="code_label">QR code of %1$s</string>
-    <string name="code_note">Another phone can add this contact with its camera. The code has the name, numbers, e-mails and addresses, nothing else.</string>
+    <string name="code_note">Another phone can add this contact with its camera. The code has the name, and of the numbers, e-mails and addresses those that you choose.</string>
     <string name="code_empty">Nothing for a code</string>
+    <string name="choose_parts">Choose what is in it</string>
+    <string name="what_in_code">What is in the code?</string>
     <plurals name="code_left_out">
         <item quantity="one">%,d detail doesn\'t fit in the code</item>
         <item quantity="other">%,d details don\'t fit in the code</item>
@@ -103,7 +187,7 @@
         <item quantity="one">Delete %,d contact?</item>
         <item quantity="other">Delete %,d contacts?</item>
     </plurals>
-    <string name="delete_text">You can undo it for a few seconds. After that they are gone, also from the accounts they are kept in.</string>
+    <string name="delete_text">They stay in the bin of this app for 30 days. They also disappear from the accounts they are kept in.</string>
     <string name="not_deleted">Some contacts could not be deleted and are still there</string>
     <string name="too_late">It is too late to undo this</string>
 
@@ -187,6 +271,7 @@
     <string name="busy">Wait until the other job is done</string>
     <string name="cant_read_file">This file can\'t be read</string>
     <string name="no_contacts_in_file">There are no contacts in this file</string>
+    <string name="import_differs">Is here, but without: %1$s</string>
     <string name="all_known">All contacts of this file are here already</string>
     <string name="import_failed">The file could not be read to its end. What was imported is there.</string>
     <string name="export_failed">The contacts could not be exported</string>

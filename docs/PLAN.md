@@ -5,12 +5,12 @@ English only, dark by default. No internet permission, no Google Play services, 
 
 A step is done when its tests are green. Nothing is built, locally or on GitHub, before the owner says so.
 
-**27 December 2026:** steps 1, 2, 3 and 5 are done. Import and export work on the owner's phone, the rest was not tried there yet.
-Steps 6 and 7 are written, but not built or tested yet. Step 4 waits (owner, 26 December 2026).
+**28 December 2026:** all steps are written, and step 9 too. Import, export and backup work on the owner's phone, the rest was not tried
+there yet.
 
 ## Decided by the owner, 26 December 2026
 
-- Contacts are kept in Android's own list, so the phone app, SMS and other apps see them. No hidden second list.
+- Contacts are kept in Android's own list, so the phone app, SMS and other apps see them. Since 28 December 2026 with one exception, by decision of the owner: contacts that the user hides.
 - A new app in Kotlin and Compose. Not a fork.
 - In the first version, besides the basics: groups, automatic backup, duplicates, QR code.
 - A tap on a number opens the phone app with the number filled in. No permission to make calls.
@@ -25,6 +25,7 @@ Steps 6 and 7 are written, but not built or tested yet. Step 4 waits (owner, 26 
 6. **Duplicates and QR code.**
 7. **Other apps**: choose a contact for another app, "Add to contacts" from the phone app, edit from outside.
 8. **Release**: icon, README with pictures, GitHub workflow with the check that the app can't go online, first APK.
+9. **Wishes of the owner, 28 December 2026**: choose what is imported, bin, hidden contacts, choose what is shared, contacts without a number or a name.
 
 After step 3 it can replace a contacts app for daily use. It should be tried on a real phone then, not at the end.
 
@@ -32,14 +33,17 @@ After step 3 it can replace a contacts app for daily use. It should be tried on 
 
 | Page | What is there |
 |---|---|
-| Contacts | Title row with search, plus and menu. Tabs: All and Favorites, later Groups. Rows: small square photo or first letter, name. No number in the row by default |
-| One contact | Photo if there is one, name, then numbers, e-mails, addresses, dates, websites, note. Tap a number: phone app. Icon beside it: message. Long press: copy. At the top favorite, edit, menu (share, QR code, groups, delete) |
+| Contacts | Title row with search, plus and menu. Tabs: All, Favorites and Groups. Rows: small square photo or first letter, name. No number in the row by default |
+| One contact | Photo if there is one, name, then numbers, e-mails, addresses, dates, websites, note. Tap a number: phone app. Icon beside it: message. Long press: copy. At the top favorite, edit, menu (share, QR code, groups, hide, delete) |
 | Edit | Name and number first. "Add field" opens a menu with the rest, so an empty form has two or three fields, not fifteen. What was typed stays if the app is closed |
-| Group | The contacts in it, "Add contacts", menu with rename and delete |
-| Duplicates | Pairs with the same number, e-mail or name, "Join" for each, "Not the same" to hide it |
+| Group | The contacts in it, "Add contacts", menu with rename, share, export and delete |
+| Clean up | Tabs. Duplicates: pairs with the same number, e-mail or name, "Join" for each, "Not the same" to hide it. No number and No name: contacts to complete or delete |
+| Hidden contacts | In the menu only if there are any. The same list, plus makes a new hidden one |
+| Bin | In the menu only if something is in it. The newest first, with the days that are left. Restore, delete for good, empty |
+| Import | Who is new in the file, with a check box each, and what is new if somebody of that name is here already |
 | Settings | Sort by first or last name, show name as first-last or last-first, numbers in the list, light theme, backup, new contacts go to, import, export, licences, source |
 
-Main menu: Select, Import, Export, Duplicates, Settings.
+Main menu: Select, Clean up, Hidden contacts, Bin, Import, Export, Settings.
 
 ## How the hard parts work
 
@@ -59,9 +63,28 @@ where a contact is kept.
 **Editing** writes only the fields that were changed, each in the entry it came from, in one batch. Fields the app doesn't know, such as
 those of WhatsApp, are never touched. Before writing it checks that nobody else changed the contact meanwhile.
 
-**Delete with undo.** Android has no bin for contacts. The contact disappears from the list at once and is deleted when the 5 seconds are
-over or the app is left. If the app is stopped before that, the contact is still there: the mistake is on the safe side.
-Deleting and adding again would be simpler, but links to other apps would be lost.
+**Delete with undo.** The contact disappears from the list at once and is deleted when the 5 seconds are over or the app is left. If the
+app is stopped before that, the contact is still there: the mistake is on the safe side. Deleting and adding again would be simpler, but
+links to other apps would be lost.
+
+**Bin and hidden contacts.** Android has no place for either, so each contact is a `.vcf` file in the private folder of the app, with its
+photo beside it (`Keeping.kt`). Rules:
+
+- The file is written completely before the contact is taken out of Android's list. If Android refuses, the file goes away again. If nobody
+  knows what happened, the contact is in both places rather than in none.
+- It goes back to the account it came from if that one is still on the phone, otherwise to where new contacts go. For Android it is a
+  new contact. What this app has no field for, such as a ringtone, is lost.
+- The bin is emptied after 30 days, at the start of the app and when the bin is opened. A hidden contact that was deleted comes back hidden.
+- Hidden contacts are written to backups and to exports of all contacts, with the line `X-CONTACTS-HIDDEN:1`, so the import hides them
+  again. Other apps don't know that line and show them. A setting leaves them out. The bin is never in a file.
+- If Android has no contacts at all and only hidden ones are left, a backup is made, but it doesn't push out older ones.
+- Other apps never get a hidden contact, also not when they ask "Who has this number?".
+- The 30 days go by the clock of the phone. If that is wrong by more than a month, the bin is emptied too early.
+- A photo that Android can't read is not in the file. The contact goes anyway: otherwise it could never be deleted.
+- There is no lock. Hidden means hidden from other apps, not from somebody who holds the phone.
+
+**Sharing** asks what to share if there is more than one detail. Groups and the star are never in it: they say what the user thinks of
+somebody. Exports and backups have them.
 
 **Joining duplicates** uses Android's own link between entries (`AggregationExceptions`). Nothing is deleted, and "Separate" takes it back.
 The catch: contacts.google.com still shows two if both are in the Google account.
@@ -94,7 +117,10 @@ make everything double. What goes wrong easily and is taken care of from the sta
 10 files are kept. A new file is complete before an old one is removed. If the folder is gone, a notice says so. The file is not
 encrypted: "Everyone who has the file can read it."
 
-**Groups** have no pages before step 4, but they are not lost: the contact page names them, and export, backup and import keep them.
+**Groups** belong to an account in Android, and a contact can only be in a group of its own account. The app shows groups with the same
+name as one, and makes the missing part when a contact of another account is added. Those that Android or Google makes itself ("My
+Contacts") are not shown. A contact that only another app may change can't be in a group, and the app says so. The same if Android 16 allows no new group on the phone itself. Taking somebody out and
+deleting a group can be undone.
 
 **QR code** holds name, numbers, e-mails and address, without photo and note, as a code gets unreadable otherwise.
 It has at most 800 bytes. What doesn't fit is left out from the end, and the page says so. A number with a name of its own
@@ -118,13 +144,13 @@ It has at most 800 bytes. What doesn't fit is left out from the end, and the pag
 |---|---|
 | List, search, sorting, favorites, groups, all fields | yes |
 | Import, export, automatic backup | yes |
-| Hidden contacts that only some apps see | no, by decision |
+| Hidden contacts that only this app sees | yes, since 28 December 2026 |
 | Calling directly, call confirmation, dialpad button | no, the phone app does it |
 | Colors, icon colors, font size, start tab, which tabs and fields are shown | no. Font size follows Android, fields without content are not shown |
 | Merging duplicates in the list only | replaced by real joining |
 | Languages | English first, all texts are in `strings.xml` |
 | SIM contacts | later, only if needed |
-| Bin that keeps deleted contacts for 30 days | later |
+| Bin that keeps deleted contacts for 30 days | yes |
 
 ## Licence
 

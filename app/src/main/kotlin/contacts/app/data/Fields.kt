@@ -85,6 +85,13 @@ fun Card.visible(): List<Field> {
     }
 }
 
+// With the name and what the user wants to give away
+fun Card.only(keep: (Field) -> Boolean): Card {
+    val some = visible().filter { it.kind == Kind.NAME || keep(it) }
+    // Without a name of its own it would be called by its number, which may be what the user left out
+    return Card(id, lookup, shownName(some), starred = false, hasPhoto = hasPhoto, entries = entries, fields = some)
+}
+
 // What can be changed here. Rows that are exactly the same in several accounts are one, see saveContact.
 fun Card.editable(): List<Field> {
     val writable = entries.filter { it.canEdit }.mapTo(HashSet()) { it.id }
@@ -156,6 +163,18 @@ class Known(private val context: Context, cards: List<Card>) {
 
     fun add(fields: List<Field>, hasPhoto: Boolean) {
         byName.getOrPut(nameOf(fields)) { ArrayList(1) } += Contact(parts(fields), hasPhoto)
+    }
+
+    // What a contact of the same name here doesn't have. If there are several, of the one that has most. null: nobody has this name.
+    class Missing(val fields: List<Field>, val photo: Boolean)
+
+    fun missing(contact: Incoming): Missing? {
+        val there = byName[nameOf(contact.fields).ifEmpty { return null }] ?: return null
+        val fields = contact.fields.filter { it.kind != Kind.NAME }
+        val parts = parts(fields)
+        return there
+            .map { here -> Missing(fields.filterIndexed { i, _ -> here.parts.none { covers(it, parts[i]) } }, contact.photo != null && !here.hasPhoto) }
+            .minByOrNull { it.fields.size + if (it.photo) 1 else 0 }
     }
 
     fun has(contact: Incoming): Boolean {

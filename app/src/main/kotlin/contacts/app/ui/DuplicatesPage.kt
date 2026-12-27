@@ -50,8 +50,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// top: what is above the list
 @Composable
-fun DuplicatesPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
+fun DuplicatesPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit, top: @Composable () -> Unit) {
     val app = hands.app
     val people = app.people
     val hidden = app.deleting.hidden
@@ -110,7 +111,8 @@ fun DuplicatesPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
         }
     }
 
-    ToolScreen(stringResource(R.string.duplicates), onClose) {
+    ToolScreen(stringResource(R.string.clean_up), onClose) {
+        top()
         val pairs = found
         when {
             failed || (people.rows == null && people.failed) -> FailedPage(stringResource(R.string.cant_read), Action(stringResource(R.string.again)) { people.refresh() })

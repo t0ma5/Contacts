@@ -138,8 +138,9 @@ class Backup(private val context: Context, private val settings: Settings, priva
                 settings.backupHash = hash
                 settings.backupFile = made.id
                 settings.backupName = made.name
-                // Only now that the new one is complete
-                for (old in tooOld(list(tree), made)) {
+                // Only now that the new one is complete. Not if Android had no contacts and only hidden ones are in it:
+                // that is more likely a mistake too.
+                for (old in if (written.hidden == written.done) emptyList() else tooOld(list(tree), made)) {
                     DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, old.id))
                 }
             }

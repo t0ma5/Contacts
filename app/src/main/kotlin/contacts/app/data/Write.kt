@@ -235,7 +235,7 @@ fun removeContact(resolver: ContentResolver, entries: List<Long>): Boolean {
     return contactWith(resolver, entries) == null
 }
 
-// The groups with these names in that account, new ones are made. For the import.
+// The groups with these names in that account, new ones are made
 class GroupFinder(private val context: Context, private val account: Account?) {
     private val known = HashMap<String, Long>()
 
@@ -244,8 +244,16 @@ class GroupFinder(private val context: Context, private val account: Account?) {
             Groups.CONTENT_URI, arrayOf(Groups._ID, Groups.TITLE, Groups.ACCOUNT_NAME, Groups.ACCOUNT_TYPE),
             "${Groups.DELETED}=0 AND ${Groups.SYSTEM_ID} IS NULL",
         ) {
-            if (it.getString(2) == account?.name && it.getString(3) == account?.type) known.putIfAbsent(it.getString(1).orEmpty(), it.getLong(0))
+            if (it.getString(2)?.ifEmpty { null } == account?.name && it.getString(3)?.ifEmpty { null } == account?.type) known.putIfAbsent(it.getString(1)?.trim().orEmpty(), it.getLong(0))
         }
+    }
+
+    // A contact without its group is better than none
+    fun findOrNull(title: String): Long? = try {
+        find(title)
+    } catch (e: Exception) {
+        Log.w("Contacts", "No group", e)
+        null
     }
 
     fun find(title: String): Long = known.getOrPut(title) {

@@ -17,11 +17,15 @@ private const val MOST_BYTES = 800
 // The most important first: what doesn't fit is taken away from the end
 private val InCode = listOf(Kind.NAME, Kind.PHONE, Kind.EMAIL, Kind.ADDRESS)
 
+// What can be in a code
+fun forCode(card: Card): List<Field> = card.visible().filter { it.kind in InCode && !it.isEmpty }
+
+// without: the numbers of fields that the user doesn't want in it.
 // null: there is nothing to put in it, or not even the first detail fits
-fun qrCode(context: Context, card: Card): QrCode? {
-    val fields = card.visible().filter { it.kind in InCode && !it.isEmpty }
+fun qrCode(context: Context, card: Card, without: Set<Long> = emptySet()): QrCode? {
+    val fields = forCode(card).filter { it.kind == Kind.NAME || it.id !in without }
     for (count in fields.size downTo 1) {
-        val part = Card(card.id, card.lookup, card.name, starred = false, hasPhoto = false, entries = emptyList(), fields = fields.take(count))
+        val part = Card(card.id, card.lookup, shownName(fields.take(count)), starred = false, hasPhoto = false, entries = emptyList(), fields = fields.take(count))
         val bytes = cardBytes(toVCard(context, part, null, ownNames = false))
         if (bytes.size <= MOST_BYTES) return QrCode(squares(bytes.toString(Charsets.UTF_8)), fields.size - count)
     }

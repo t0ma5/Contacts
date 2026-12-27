@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -36,19 +37,31 @@ import androidx.lifecycle.repeatOnLifecycle
 import contacts.app.ContactsApp
 import contacts.app.R
 import contacts.app.data.BackupResult
-import contacts.app.data.Found
+import contacts.app.data.ContactGroup
+import contacts.app.data.HIDDEN
+import contacts.app.data.Person
 import contacts.app.data.Request
+import contacts.app.data.Sharing
+import contacts.app.data.addToGroup
+import contacts.app.data.eachSafely
+import contacts.app.data.putBack
+import contacts.app.data.removeGroup
+import contacts.app.data.renameGroup
+import contacts.app.data.takeOut
+import contacts.app.data.undoRemove
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val VCARD = "text/x-vcard"
 
 // FIND and CHOOSE are only for other apps
-enum class Kinds { LIST, ONE, EDIT, SETTINGS, DUPLICATES, CODE, FIND, CHOOSE }
+enum class Kinds { LIST, ONE, EDIT, SETTINGS, CLEAN, CODE, GROUP, MEMBERS, HIDDEN, BIN, KEPT, FIND, CHOOSE }
 
-// id 0 on the page EDIT: a new contact
+// id 0 on the page EDIT: a new contact. lookup: Android's key, HIDDEN or BIN for a contact that only this app has, or the name of a group.
 data class Page(val kind: Kinds, val id: Long = 0, val lookup: String = "") {
     val key get() = "$kind $id $lookup"
 }
@@ -80,6 +93,102 @@ class Hands(
         }
     }
 
+    // Boxes that are open, over whatever page is shown
+    var sharing by mutableStateOf<Sharing?>(null)
+    var hiding by mutableStateOf<List<Person>>(emptyList())
+    var grouping by mutableStateOf<List<Person>>(emptyList())
+
+    // Off the main thread, and done also if the page is left now. Then the lists are read again.
+    fun <T : Any> change(what: () -> T, done: (T) -> Unit) {
+        app.scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    what()
+                } catch (e: Exception) {
+                    // Access was taken away, or the contacts of this phone don't answer
+                    Log.w("Contacts", "Not changed", e)
+                    null
+                }
+            }
+            app.people.read()
+            if (result == null) messages.show(app.getString(R.string.not_saved)) else done(result)
+        }
+    }
+
+    private fun tellUndone(all: Boolean) {
+        if (!all) messages.show(app.getString(R.string.not_saved))
+    }
+
+    private fun count(text: Int, number: Int) = app.resources.getQuantityString(text, number, number)
+
+    fun addToGroup(title: String, people: List<Person>): Unit = change({ addToGroup(app, title, people.map { it.entries }) }) {
+        messages.show(if (it.refused > 0) count(R.plurals.group_refused, it.refused) else app.getString(R.string.group_added, title))
+    }
+
+    fun takeOut(group: ContactGroup, people: List<Person>): Unit = change({ takeOut(app, group, people.flatMap { it.entries }) }) { gone ->
+        if (gone.isEmpty()) messages.show(app.getString(R.string.not_saved))
+        else messages.show(app.getString(R.string.group_taken_out, group.title), undo = { change({ putBack(app, group.title, gone).size == gone.size }, ::tellUndone) })
+    }
+
+    fun setGroups(people: List<Person>, changes: List<Pair<ContactGroup, Boolean>>): Unit = change({
+        changes.maxOfOrNull { (group, on) ->
+            if (on) {
+                addToGroup(app, group.title, people.map { it.entries }).refused
+            } else {
+                takeOut(app, group, people.flatMap { it.entries })
+                0
+            }
+        } ?: 0
+    }) { if (it > 0) messages.show(count(R.plurals.group_refused, it)) }
+
+    fun renameGroup(group: ContactGroup, title: String): Unit = change({ renameGroup(app, group, title) }) {}
+
+    fun removeGroup(group: ContactGroup): Unit = change({ removeGroup(app, group) }) { gone ->
+        messages.show(app.getString(R.string.group_deleted, group.title), undo = { change({ undoRemove(app, gone) }, ::tellUndone) })
+    }
+
+    // With contacts that only this app has. text: what is told if all of them worked, 0 = nothing.
+    private fun <T> each(all: List<T>, text: Int, change: (T) -> Boolean) {
+        app.scope.launch {
+            val failed = all.eachSafely(change)
+            app.keeping.read()
+            app.people.read()
+            if (failed > 0) messages.show(count(R.plurals.kept_failed, failed)) else if (text != 0) messages.show(count(text, all.size))
+        }
+    }
+
+    fun hide(people: List<Person>) = each(people, R.plurals.hidden_now) { app.keeping.hide(it.entries) }
+
+    // One that isn't there any more was pressed twice, and is where it should be
+    fun showAgain(ids: List<Long>) = each(ids, R.plurals.shown_again) {
+        app.keeping.show(it)
+        true
+    }
+
+    fun restore(ids: List<Long>) = each(ids, R.plurals.restored) {
+        app.keeping.restore(it)
+        true
+    }
+
+    fun deleteForGood(ids: List<Long>) = each(ids, R.plurals.deleted) {
+        app.keeping.bin.remove(it)
+        true
+    }
+
+    // The bin is the "Undo" here
+    fun deleteHidden(ids: List<Long>) {
+        app.scope.launch {
+            val inBin = ArrayList<Long>()
+            val failed = ids.eachSafely { id ->
+                app.keeping.throwAwayHidden(id)?.let { inBin.add(it) }
+                true
+            }
+            app.keeping.read()
+            if (failed > 0) messages.show(count(R.plurals.kept_failed, failed))
+            else messages.show(count(R.plurals.deleted, ids.size), undo = { each(inBin, 0) { app.keeping.restore(it) } })
+        }
+    }
+
     // contacts: number and entries
     fun delete(contacts: List<Pair<Long, List<Long>>>) {
         val batch = app.deleting.begin(contacts)
@@ -94,7 +203,20 @@ class Hands(
     // name: of the file
     fun share(ids: List<Long>, name: String) {
         scope.launch {
-            val file = app.files.toShare(ids, name)
+            val what = app.files.sharing(ids, name)
+            if (what == null) messages.show(context.getString(R.string.cant_share)) else share(what)
+        }
+    }
+
+    // Asks what of it, if there is something to choose
+    fun share(what: Sharing) {
+        val parts = partsToShare(context, what)
+        if (parts.size > 1) sharing = what else send(what, parts)
+    }
+
+    fun send(what: Sharing, parts: List<Part>) {
+        scope.launch {
+            val file = app.files.toShare(what, parts.any { it.isIn == null }) { field -> parts.any { it.isIn?.invoke(field) == true } }
             if (file == null) {
                 messages.show(context.getString(R.string.cant_share))
                 return@launch
@@ -211,8 +333,8 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
             visit.answer(answerFor(id, lookup), false)
             return
         }
-        val rest = pages.dropLast(1).filter { it.kind != Kinds.ONE }
-        pages = (if (id == 0L) rest else rest + Page(Kinds.ONE, id, lookup)).ifEmpty { listOf(Page(Kinds.LIST)) }
+        val rest = pages.dropLast(1).filter { it.kind != Kinds.ONE && it.kind != Kinds.KEPT }
+        pages = (if (id == 0L) rest else rest + Page(if (lookup == HIDDEN) Kinds.KEPT else Kinds.ONE, id, lookup)).ifEmpty { listOf(Page(Kinds.LIST)) }
     }
 
     val holder = rememberSaveableStateHolder()
@@ -225,8 +347,12 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val page = pages.last()
+        // Not over the page of another app: what it asked for comes first. The app itself asks when it is opened.
+        val toImport = app.files.found.takeIf { visit == null }
         if (visit != null && !app.people.canRead) {
             ToolScreen(stringResource(R.string.app_name), visit.leave) { Access(hands) }
+        } else if (toImport != null) {
+            ImportPage(toImport, { app.files.found = null }) { app.files.import(toImport) }
         } else holder.SaveableStateProvider(page.key) {
             when (page.kind) {
                 Kinds.LIST -> ListPage(hands) { pages = pages + it }
@@ -242,8 +368,13 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
                     EditPage(hands, page, given, ::close, ::saved)
                 }
                 Kinds.SETTINGS -> SettingsPage(hands, ::close)
-                Kinds.DUPLICATES -> DuplicatesPage(hands, { pages = pages + it }, ::close)
-                Kinds.CODE -> CodePage(page, ::close)
+                Kinds.CLEAN -> CleanPage(hands, { pages = pages + it }, ::close)
+                Kinds.CODE -> CodePage(app, page, ::close)
+                Kinds.GROUP -> GroupPage(hands, page, { pages = pages + it }, ::close)
+                Kinds.MEMBERS -> MembersPage(hands, page, ::close)
+                Kinds.HIDDEN -> HiddenPage(hands, { pages = pages + it }, ::close)
+                Kinds.BIN -> BinPage(hands, { pages = pages + it }, ::close)
+                Kinds.KEPT -> KeptPage(hands, page, { pages = pages + it }, ::close)
                 Kinds.FIND -> {
                     val request = visit?.request
                     if (request != null) {
@@ -260,19 +391,23 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
                 }
             }
         }
-        // Not over the page of another app: what it asked for comes first. The app itself asks when it is opened.
-        if (visit == null) app.files.found?.let { ImportQuestion(it, { app.files.found = null }) { app.files.import(it) } }
+        hands.sharing?.let { ShareBox(hands, it) { hands.sharing = null } }
+        if (hands.grouping.isNotEmpty()) GroupsBox(hands, hands.grouping) { hands.grouping = emptyList() }
+        if (hands.hiding.isNotEmpty()) HideQuestion(hands)
         MessageBar(messages, Modifier.align(Alignment.BottomCenter))
     }
 }
 
+// It can be taken back, but people must know what it does to their other apps
 @Composable
-private fun ImportQuestion(found: Found, onCancel: () -> Unit, onImport: () -> Unit) {
-    val text = listOfNotNull(
-        stringResource(R.string.import_place, found.place),
-        if (found.known > 0) pluralStringResource(R.plurals.import_known, found.known, found.known) else null,
-        if (found.leftOut > 0) pluralStringResource(R.plurals.import_left_out, found.leftOut, found.leftOut) else null,
-        if (found.broken > 0) pluralStringResource(R.plurals.import_broken, found.broken, found.broken) else null,
-    ).joinToString("\n\n")
-    Question(pluralStringResource(R.plurals.import_title, found.new, found.new), text, stringResource(R.string.import_file), onCancel, onImport)
+private fun HideQuestion(hands: Hands) {
+    val people = hands.hiding
+    Question(
+        pluralStringResource(R.plurals.hide_title, people.size, people.size), stringResource(if (hands.app.settings.hiddenInFiles) R.string.hide_text else R.string.hide_text_no_backup),
+        stringResource(R.string.hide), { hands.hiding = emptyList() },
+        {
+            hands.hiding = emptyList()
+            hands.hide(people)
+        },
+    )
 }
