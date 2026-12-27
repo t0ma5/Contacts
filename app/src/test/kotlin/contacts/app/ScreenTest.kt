@@ -306,7 +306,7 @@ class ScreenTest {
         waitForText("Import 0 contacts?")
         clickable("Import").assertIsNotEnabled()
         clickable("Cancel").performClick()
-        rule.onNodeWithText("Matti Korhonen").assertExists()
+        waitForText("Anna Virtanen")
         assertEquals(42, fake.count("contacts"))
     }
 
@@ -353,7 +353,15 @@ class ScreenTest {
     @Test
     fun hiddenOnesSurviveInAFile() {
         openAnna()
-        rule.runOnUiThread { app.scope.launch { withContext(Dispatchers.IO) { app.keeping.hide(listOf(1)) }; app.keeping.read(); app.people.read() } }
+        // Only this thread may ask the rule for it
+        val app = app
+        rule.runOnUiThread {
+            app.scope.launch {
+                withContext(Dispatchers.IO) { app.keeping.hide(listOf(1)) }
+                app.keeping.read()
+                app.people.read()
+            }
+        }
         ready(41)
         val file = Uri.parse("content://files/out.vcf")
         val out = ByteArrayOutputStream()
@@ -419,7 +427,7 @@ class ScreenTest {
         press("Menu")
         clickable("Rename").performClick()
         waitForText("Rename group")
-        field("Name of the group").performTextReplacement("Old choir")
+        rule.onNode(hasText("Choir") and hasSetTextAction()).performTextReplacement("Old choir")
         clickable("Rename").performClick()
         waitForText("Old choir")
         press("Back")
