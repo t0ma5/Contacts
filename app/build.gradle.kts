@@ -47,6 +47,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
+        // The same as release, for the emulator: that one is no arm64. Never published.
+        create("tried") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            //noinspection ChromeOsAbiSupport
+            ndk { abiFilters += "x86_64" }
+        }
     }
 
     buildFeatures {

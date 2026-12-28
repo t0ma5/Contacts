@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Contacts"
 include(":app")
+// Checks on an emulator
+include(":phone")
