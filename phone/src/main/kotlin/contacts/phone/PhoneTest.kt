@@ -20,7 +20,6 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -48,6 +47,12 @@ class PhoneTest {
             phone.executeShellCommand("mkdir -p /data/local/tmp/pictures")
             phone.executeShellCommand("screencap -p /data/local/tmp/pictures/${description.methodName}.png")
         }
+
+        // Not in @After: that comes before the picture
+        override fun finished(description: Description) {
+            if (hasPin) shell("locksettings clear --old $PIN")
+            shell("am force-stop $APP")
+        }
     }
 
     @Before
@@ -58,12 +63,6 @@ class PhoneTest {
         shell("pm clear $APP")
         for (permission in listOf("READ_CONTACTS", "WRITE_CONTACTS")) shell("pm grant $APP android.permission.$permission")
         empty()
-    }
-
-    @After
-    fun end() {
-        if (hasPin) shell("locksettings clear --old $PIN")
-        shell("am force-stop $APP")
     }
 
     private fun shell(command: String): String = phone.executeShellCommand(command)

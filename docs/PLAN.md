@@ -156,7 +156,11 @@ It has at most 800 bytes. What doesn't fit is left out from the end, and the pag
 - `ui/` comes from the design skill. `data/` has one file each for reading, changing, vCard, backup and duplicates.
 - Tests with Robolectric and a pretend contact list, screenshots in dark and light, at normal and largest font, 360 dp wide.
   Must hold: 5,000 contacts scroll smoothly, a contact survives export and import unchanged.
-- What Robolectric can't show: the rule of Android 16 above, and what Google or Samsung do to contacts. That needs a real phone.
+- `phone/` presses the buttons of the shrunk app on an emulator, Android 11 and 16, and then looks at Android's own contacts: add, edit, bin,
+  hide, lock with a PIN, groups, join, country code, export and import, a new contact from another app. By hand and before each release,
+  not on every push, because it is slow. If it fails, nothing is published. It deletes all contacts, so it refuses to run on a real phone.
+- What neither shows: the rule of Android 16 above, Google's synchronisation, WhatsApp, and what Samsung and others change. That needs a
+  real phone.
 
 ## Features
 

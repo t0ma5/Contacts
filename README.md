@@ -50,6 +50,7 @@ Needs JDK 21 or newer and the Android SDK with platform 37.1.
 ```
 
 GitHub runs the tests and builds a signed APK when code is pushed to `main`, see [android.yml](.github/workflows/android.yml).
+Before a release it also presses through the real app on emulators with Android 11 and 16, see [phone.yml](.github/workflows/phone.yml).
 
 ## Licence
 

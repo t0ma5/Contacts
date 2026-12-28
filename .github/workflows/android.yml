@@ -147,10 +147,15 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
+  # The real app on an emulator, before it is published
+  phone:
+    if: inputs.release
+    uses: ./.github/workflows/phone.yml
+
   # Only when started by hand with "release"
   release:
     if: inputs.release
-    needs: [tests, lint, build]
+    needs: [tests, lint, build, phone]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
