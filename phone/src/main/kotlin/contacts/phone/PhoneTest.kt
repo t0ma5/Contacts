@@ -134,10 +134,13 @@ class PhoneTest {
 
     private fun tap(text: String) = press(By.text(text))
     private fun icon(label: String) = press(By.desc(label))
-    private fun field(label: String) = By.clazz("android.widget.EditText").desc(label)
+
+    // The label is beside the field for Android, so the way is that of a finger: tap, then type where the cursor is
+    private fun type(label: String, text: String) = type(By.desc(label), text)
 
     private fun type(what: BySelector, text: String) {
-        find(what).text = text
+        press(what)
+        find(By.clazz("android.widget.EditText").focused(true)).text = text
         find(By.clazz("android.widget.EditText").text(text))
     }
 
@@ -155,9 +158,9 @@ class PhoneTest {
     fun addAndSearch() {
         open()
         icon("New contact")
-        type(field("First name"), "Anna")
-        type(field("Last name"), "Virtanen")
-        type(field("Phone"), "040 123 4567")
+        type("First name", "Anna")
+        type("Last name", "Virtanen")
+        type("Phone", "040 123 4567")
         icon("Save")
         see("Kept in")
         see("040 123 4567")
@@ -165,7 +168,7 @@ class PhoneTest {
         soon(listOf("0401234567")) { numbers() }
         icon("Back")
         icon("Search")
-        type(field("Search"), "virt")
+        type("Search", "virt")
         see("Anna Virtanen")
     }
 
@@ -251,7 +254,7 @@ class PhoneTest {
         tap("Groups")
         see("No groups yet")
         icon("New group")
-        type(field("Name of the group"), "Choir")
+        type("Name of the group", "Choir")
         tap("Create")
         see("Nobody in this group")
         tap("Add contacts")
@@ -309,7 +312,8 @@ class PhoneTest {
         menu("Import")
         press(By.text(Pattern.compile("contacts-.*vcf")))
         see("Import 2 contacts?")
-        press(By.text("Import").clickable(true))
+        // The title of the page has the same word
+        phone.findObjects(By.text("Import")).maxBy { it.visibleBounds.top }.click()
         soon(before) { Triple(names(), numbers(), rows(Note.CONTENT_ITEM_TYPE)) }
         assertEquals(1, texts(Contacts.CONTENT_URI, Contacts.DISPLAY_NAME_PRIMARY, "${Contacts.STARRED}=1").size)
     }

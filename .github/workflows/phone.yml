@@ -50,6 +50,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          # Otherwise the keyboard on the screen covers what comes next
+          enable-hw-keyboard: true
           script: bash .github/phone.sh
       - name: Upload the report
         if: ${{ !cancelled() }}
