@@ -79,9 +79,29 @@ class Hands(
     private val scope: CoroutineScope,
     val import: () -> Unit,
     // null = all contacts
-    val export: (List<Long>?) -> Unit,
-    val chooseBackupFolder: () -> Unit,
+    private val toFile: (List<Long>?) -> Unit,
+    private val toFolder: () -> Unit,
 ) {
+    // At once if the hidden contacts are not locked, otherwise after Android asked who it is
+    fun unlocked(then: () -> Unit = {}) {
+        if (app.lock.isLocked) app.lock.ask(context, { messages.show(context.getString(R.string.cant_unlock)) }, then) else then()
+    }
+
+    // Hidden contacts can be read in these files, so without this the lock would have a second door
+    private fun forFiles(then: () -> Unit) {
+        val mayHaveHidden = app.settings.hiddenInFiles && app.keeping.hiddenRows?.isEmpty() != true
+        if (mayHaveHidden) unlocked(then) else then()
+    }
+
+    fun export(ids: List<Long>?) = if (ids == null) forFiles { toFile(null) } else toFile(ids)
+
+    fun chooseBackupFolder() = forFiles(toFolder)
+
+    // number: the phone app opens with it. null: the page of the contact opens.
+    fun toHome(person: Person, number: String?) {
+        app.scope.launch { if (!app.home.pin(person, number)) messages.show(app.getString(R.string.no_icon)) }
+    }
+
     // otherwise: what is told if no app can open it
     fun start(intent: Intent, otherwise: String? = null) {
         try {
@@ -283,7 +303,7 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
             app, messages, context, scope,
             // Many file managers don't know what a .vcf is
             import = { importer.open(arrayOf("*/*")) },
-            export = {
+            toFile = {
                 // Before a place is chosen, because that makes an empty file
                 if (app.files.isBusy) {
                     app.files.tellBusy()
@@ -292,7 +312,7 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
                     exporter.open("contacts-${LocalDate.now()}.vcf")
                 }
             },
-            chooseBackupFolder = { folders.open(null) },
+            toFolder = { folders.open(null) },
         )
     }
 
@@ -349,11 +369,21 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
         val page = pages.last()
         // Not over the page of another app: what it asked for comes first. The app itself asks when it is opened.
         val toImport = app.files.found.takeIf { visit == null }
+        val isHidden = page.kind == Kinds.HIDDEN || page.lookup == HIDDEN
+        val isLocked = isHidden && app.lock.isLocked
         if (visit != null && !app.people.canRead) {
             ToolScreen(stringResource(R.string.app_name), visit.leave) { Access(hands) }
         } else if (toImport != null) {
             ImportPage(toImport, { app.files.found = null }) { app.files.import(toImport) }
+        } else if (isLocked) {
+            // What was typed on the page is kept until it is open again
+            LockedPage(hands, isTyping = page.kind == Kinds.EDIT) {
+                // A box that was open over it must not come up again over a page that isn't locked
+                hands.sharing = null
+                close()
+            }
         } else holder.SaveableStateProvider(page.key) {
+            if (isHidden) NotInRecents(hands)
             when (page.kind) {
                 Kinds.LIST -> ListPage(hands) { pages = pages + it }
                 Kinds.ONE -> OnePage(
@@ -391,7 +421,7 @@ fun Screens(app: ContactsApp, file: Uri?, onFileTaken: () -> Unit, visit: Visit?
                 }
             }
         }
-        hands.sharing?.let { ShareBox(hands, it) { hands.sharing = null } }
+        if (!isLocked) hands.sharing?.let { ShareBox(hands, it) { hands.sharing = null } }
         if (hands.grouping.isNotEmpty()) GroupsBox(hands, hands.grouping) { hands.grouping = emptyList() }
         if (hands.hiding.isNotEmpty()) HideQuestion(hands)
         MessageBar(messages, Modifier.align(Alignment.BottomCenter))

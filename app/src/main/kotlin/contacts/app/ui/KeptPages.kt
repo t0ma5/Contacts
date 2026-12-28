@@ -46,13 +46,17 @@ fun BinPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
     // What is deleted for good after a yes
     var toDelete by remember { mutableStateOf<List<Long>>(emptyList()) }
     // The newest first, so without letters
-    val lines = remember(keeping.inBin) { keeping.inBin?.map { PersonLine(it.toPerson(BIN), "") } }
+    val isLocked = hands.app.lock.isLocked
+    val lines = remember(keeping.inBin, isLocked) { keeping.inBin?.filterNot { isLocked && it.wasHidden }?.map { PersonLine(it.toPerson(BIN), "") } }
+    // Hidden ones that were deleted are behind the same lock
+    val locked = if (isLocked) keeping.inBin.orEmpty().count { it.wasHidden } else 0
+    if (keeping.inBin.orEmpty().any { it.wasHidden }) NotInRecents(hands)
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { keeping.tidy() }
         keeping.read()
     }
     SelectPage(
-        hands, stringResource(R.string.bin), lines, stringResource(R.string.bin_empty), onClose, { open(Page(Kinds.KEPT, it.person.id, BIN)) },
+        hands, stringResource(R.string.bin), lines, stringResource(if (locked > 0) R.string.nothing_else_in_bin else R.string.bin_empty), onClose, { open(Page(Kinds.KEPT, it.person.id, BIN)) },
         choices = { picked ->
             val ids = picked.map { it.id }
             listOf(Choice(R.string.restore) { hands.restore(ids) }, Choice(R.string.delete_for_good) { toDelete = ids })
@@ -64,8 +68,11 @@ fun BinPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
         },
         version = keeping.changes,
         note = { person -> daysLeft(person.id).let { hands.app.resources.getQuantityString(R.plurals.days_left, it, it) } },
+        top = { if (locked > 0) Notice(pluralStringResource(R.plurals.locked_in_bin, locked, locked), Action(stringResource(R.string.unlock)) { hands.unlocked() }) },
     )
-    if (toDelete.isNotEmpty()) DeleteForGood(hands, toDelete) { toDelete = emptyList() }
+    // A question that was left open must not outlive the lock: only what can be seen
+    val sure = toDelete.filter { id -> lines.orEmpty().any { it.person.id == id } }
+    if (sure.isNotEmpty()) DeleteForGood(hands, sure) { toDelete = emptyList() }
 }
 
 @Composable
@@ -99,6 +106,14 @@ fun KeptPage(hands: Hands, page: Page, open: (Page) -> Unit, onClose: () -> Unit
         if (now == null) onClose() else found = now
     }
     val kept = found?.first
+    if (!isHidden && kept?.wasHidden == true) {
+        // A deleted hidden one. The hidden ones themselves are locked before this page is reached.
+        if (hands.app.lock.isLocked) {
+            LockedPage(hands, onClose = onClose)
+            return
+        }
+        NotInRecents(hands)
+    }
     ToolScreen(stringResource(R.string.contact), onClose, {
         if (kept != null) {
             if (isHidden) IconAction(R.drawable.ic_edit, stringResource(R.string.edit), { open(Page(Kinds.EDIT, kept.id, HIDDEN)) })

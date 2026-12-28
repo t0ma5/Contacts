@@ -109,12 +109,24 @@
         <item quantity="one">This didn\'t work for %,d contact. It is still where it was.</item>
         <item quantity="other">This didn\'t work for %,d contacts. They are still where they were.</item>
     </plurals>
+    <string name="unlock">Unlock</string>
+    <string name="unlock_hidden">Unlock hidden contacts</string>
+    <string name="hidden_locked">Your hidden contacts are locked.</string>
+    <string name="cant_unlock">This didn\'t work. Try again.</string>
+    <string name="lock_hidden">Lock hidden contacts</string>
+    <string name="lock_hidden_note">Asks for your fingerprint, your face or the PIN of the phone. Backups and exported files are not locked.</string>
+    <string name="no_screen_lock">This phone has no screen lock. Set one in the settings of Android first.</string>
     <string name="hidden_in_files">Hidden contacts in backups</string>
     <string name="hidden_in_files_note">Also when you export all contacts. Everyone who has the file can read them. Without it they are lost if you remove this app.</string>
 
     <!-- The bin -->
     <string name="bin">Bin</string>
     <string name="bin_empty">The bin is empty</string>
+    <string name="nothing_else_in_bin">Nothing else in the bin</string>
+    <plurals name="locked_in_bin">
+        <item quantity="one">%,d hidden contact is in the bin too</item>
+        <item quantity="other">%,d hidden contacts are in the bin too</item>
+    </plurals>
     <string name="empty_bin">Empty bin</string>
     <string name="restore">Restore</string>
     <string name="delete_for_good">Delete for good</string>
@@ -133,6 +145,18 @@
     <string name="no_number">No number</string>
     <string name="all_have_number">All contacts have a number</string>
     <string name="all_have_name">All contacts have a name</string>
+    <string name="no_country">No country code</string>
+    <string name="all_have_country">Nothing to change for this country</string>
+    <plurals name="change_numbers">
+        <item quantity="one">Change %,d number?</item>
+        <item quantity="other">Change %,d numbers?</item>
+    </plurals>
+    <string name="change_numbers_text">With the code of the country they work abroad too. Take away those of other countries. The numbers also change in the accounts they are kept in, for example Google.</string>
+    <string name="number_becomes">%1$s → %2$s</string>
+    <plurals name="numbers_changed">
+        <item quantity="one">%,d number changed</item>
+        <item quantity="other">%,d numbers changed</item>
+    </plurals>
 
     <!-- Duplicates -->
     <string name="duplicates">Duplicates</string>
@@ -165,6 +189,14 @@
         <item quantity="one">%,d detail doesn\'t fit in the code</item>
         <item quantity="other">%,d details don\'t fit in the code</item>
     </plurals>
+
+    <!-- Home screen -->
+    <string name="to_home">Add to home screen</string>
+    <string name="icon_opens">What does the icon open?</string>
+    <string name="this_contact">This contact</string>
+    <string name="phone_app">Phone app</string>
+    <string name="call_name">Call %1$s</string>
+    <string name="no_icon">The home screen didn\'t take the icon</string>
 
     <!-- For other apps -->
     <string name="choose_contact">Choose a contact</string>

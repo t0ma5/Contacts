@@ -28,6 +28,9 @@ class Settings(context: Context) {
     // Hidden contacts are in backups and exports too. Otherwise they are lost with the app.
     var hiddenInFiles by Saved(store, "hiddenInFiles", true)
 
+    // They are asked for with a fingerprint or the PIN, see Lock
+    var lockHidden by Saved(store, "lockHidden", true)
+
     // What was in the last file, to see whether something changed
     var backupHash by Saved(store, "backupHash", "")
     var backupFile by Saved(store, "backupFile", "")

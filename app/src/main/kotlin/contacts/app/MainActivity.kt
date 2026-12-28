@@ -40,7 +40,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.lock.back()
         app.people.refresh()
+    }
+
+    override fun onStop() {
+        app.lock.left()
+        super.onStop()
     }
 
     private fun read(intent: Intent) {

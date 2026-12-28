@@ -116,6 +116,8 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
     }
     val done = found as? Reading.Done
     var askSeparate by remember { mutableStateOf(false) }
+    var askIcon by remember { mutableStateOf(false) }
+    val takesIcons = remember { app.home.isPossible() }
 
     // In the scope of the app: it is done also if the page is left now. null: it didn't work.
     suspend fun <T> write(change: () -> T?): T? {
@@ -163,6 +165,9 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
                 listOfNotNull(
                     Choice(R.string.share) { hands.share(listOf(card.id), card.name) },
                     Choice(R.string.code) { open(Page(Kinds.CODE, card.id, card.lookup)) },
+                    if (!takesIcons) null else Choice(R.string.to_home) {
+                        if (card.of(Kind.PHONE).isEmpty()) hands.toHome(person(card), null) else askIcon = true
+                    },
                     Choice(R.string.groups) { hands.grouping = listOf(person(card)) },
                     Choice(R.string.hide) { hands.hiding = listOf(person(card)) },
                     if (done.parts.size < 2) null else Choice(R.string.separate) { askSeparate = true },
@@ -179,6 +184,12 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
             found == Reading.Failed -> FailedPage(stringResource(R.string.cant_read), Action(stringResource(R.string.again)) { tries++ })
         }
     }
+    if (askIcon && done != null) {
+        HomeBox(done.card, { askIcon = false }) { number ->
+            askIcon = false
+            hands.toHome(person(done.card), number)
+        }
+    }
     if (askSeparate && done != null) {
         Question(
             stringResource(R.string.separate_title), stringResource(R.string.separate_text),
@@ -187,7 +198,7 @@ fun OnePage(hands: Hands, page: Page, open: (Page) -> Unit, onDeleted: () -> Uni
     }
 }
 
-// As far as the boxes for groups and hiding need it
+// As far as groups, hiding and the home screen need it
 private fun person(card: Card) = Person(card.id, card.lookup, card.name, card.name, card.starred, null, emptyList(), emptyList(), card.entries.map { it.id })
 
 // places: where it is kept

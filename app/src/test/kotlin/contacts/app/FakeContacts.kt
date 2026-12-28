@@ -126,6 +126,8 @@ class FakeContacts : ContentProvider() {
                 listOfNotNull("mimetype = '${Email.CONTENT_ITEM_TYPE}' AND data1 = '${path[3]}' COLLATE NOCASE", selection?.let { "($it)" }).joinToString(" AND ")
             }
             path.size > 1 && path[1] in kinds -> listOfNotNull("mimetype = '${kinds[path[1]]}'", both(uri, selection)).joinToString(" AND ")
+            // contacts/lookup/key5, without the number
+            path.getOrNull(1) == "lookup" && number(uri) == null -> listOfNotNull("lookup = '${path[2]}'", selection?.let { "($it)" }).joinToString(" AND ")
             else -> both(uri, selection)
         }
         return db.query(table(uri), projection, where, selectionArgs, null, null, sortOrder)

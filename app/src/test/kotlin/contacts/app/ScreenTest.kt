@@ -3,9 +3,12 @@ package contacts.app
 import android.Manifest.permission.READ_CONTACTS
 import android.Manifest.permission.WRITE_CONTACTS
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Looper
 import android.provider.ContactsContract
@@ -34,11 +37,13 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,7 +54,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowBiometricPrompt
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowSystemClock
 
 // Runs the real app without a phone, and saves pictures of it in build/screenshots
 @RunWith(RobolectricTestRunner::class)
@@ -347,6 +354,175 @@ class ScreenTest {
         ready(42)
         waitForText("No hidden contacts")
         assertEquals(1, fake.count("contacts", "display_name = 'Anna Virtanen' AND starred = 1"))
+    }
+
+    // As on a phone with a PIN
+    private fun withScreenLock() {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
+        rule.runOnUiThread { app.lock.back() }
+    }
+
+    private fun hideAnna() {
+        openAnna()
+        press("Menu")
+        clickable("Hide").performClick()
+        waitForText("Hide 1 contact?")
+        clickable("Hide").performClick()
+        ready(41)
+    }
+
+    private fun unlock() {
+        waitFor { ShadowBiometricPrompt.getCurrentPrompt() != null }
+        ShadowBiometricPrompt.authenticateCurrentSessionSuccessfully()
+    }
+
+    @Test
+    fun hiddenOnesAreLocked() {
+        withScreenLock()
+        hideAnna()
+        press("Menu")
+        clickable("Hidden contacts").performClick()
+        waitForText("Your hidden contacts are locked.")
+        rule.onNodeWithText("Anna Virtanen").assertDoesNotExist()
+        picture("locked")
+        // Closed by the user: it stays locked, and the button asks again
+        waitFor { ShadowBiometricPrompt.getCurrentPrompt() != null }
+        ShadowBiometricPrompt.authenticateCurrentSessionWithError(BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, "")
+        rule.waitForIdle()
+        rule.onNodeWithText("Anna Virtanen").assertDoesNotExist()
+        clickable("Unlock").performClick()
+        unlock()
+        waitForText("Anna Virtanen")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Only in this app")
+        // A short call, then back
+        rule.runOnUiThread { app.lock.left() }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+        rule.runOnUiThread { app.lock.back() }
+        waitForText("Only in this app")
+        // Left for longer
+        rule.runOnUiThread { app.lock.left() }
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
+        rule.runOnUiThread { app.lock.back() }
+        waitForText("Your hidden contacts are locked.")
+        rule.onNodeWithText("040 123 4567").assertDoesNotExist()
+        unlock()
+        // The same page as before
+        waitForText("040 123 4567")
+    }
+
+    // "What to share?" was open when the app was left. It must not come up over the list later.
+    @Test
+    fun noBoxOutlivesTheLock() {
+        fake.row(1, Email.CONTENT_ITEM_TYPE, "data1" to "anna@example.com", "data2" to "1")
+        withScreenLock()
+        hideAnna()
+        press("Menu")
+        clickable("Hidden contacts").performClick()
+        unlock()
+        waitForText("Anna Virtanen")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("Only in this app")
+        press("Menu")
+        clickable("Share").performClick()
+        waitForText("What to share?")
+        rule.runOnUiThread { app.lock.left() }
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
+        rule.runOnUiThread { app.lock.back() }
+        waitForText("Your hidden contacts are locked.")
+        rule.onNodeWithText("What to share?").assertDoesNotExist()
+        press("Back")
+        press("Back")
+        waitForText("Matti Korhonen")
+        rule.onNodeWithText("What to share?").assertDoesNotExist()
+        rule.onNodeWithText("anna@example.com").assertDoesNotExist()
+    }
+
+    // The bin, the settings and a file with everybody must not be a way around it
+    @Test
+    fun noWayAroundTheLock() {
+        withScreenLock()
+        hideAnna()
+        rule.runOnUiThread { app.scope.launch { withContext(Dispatchers.IO) { app.keeping.throwAwayHidden(app.keeping.hidden.all().single().id) }; app.keeping.read() } }
+        waitFor { app.keeping.inBin?.size == 1 }
+        press("Menu")
+        clickable("Bin").performClick()
+        waitForText("1 hidden contact is in the bin too")
+        rule.onNodeWithText("Anna Virtanen").assertDoesNotExist()
+        picture("bin-locked")
+        clickable("Unlock").performClick()
+        unlock()
+        waitForText("Anna Virtanen")
+        rule.onNodeWithText("Anna Virtanen").performClick()
+        waitForText("040 123 4567")
+        clickable("Restore").performClick()
+        waitFor { app.keeping.hiddenRows?.size == 1 }
+        rule.runOnUiThread { app.lock.left() }
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
+        rule.runOnUiThread { app.lock.back() }
+        waitForText("The bin is empty")
+        press("Back")
+
+        press("Menu")
+        clickable("Export").performClick()
+        waitFor { ShadowBiometricPrompt.getCurrentPrompt() != null }
+        assertNull(shadowOf(rule.activity).nextStartedActivity)
+        ShadowBiometricPrompt.authenticateCurrentSessionWithError(BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, "")
+        rule.waitForIdle()
+        assertNull(shadowOf(rule.activity).nextStartedActivity)
+
+        press("Menu")
+        clickable("Settings").performClick()
+        rule.onNodeWithText("Lock hidden contacts").performScrollTo().performClick()
+        waitFor { ShadowBiometricPrompt.getCurrentPrompt() != null }
+        assertTrue(app.settings.lockHidden)
+        unlock()
+        waitFor { !app.settings.lockHidden }
+    }
+
+    @Test
+    fun iconOnTheHomeScreen() {
+        openAnna()
+        press("Menu")
+        clickable("Add to home screen").performClick()
+        waitForText("What does the icon open?")
+        picture("to-home")
+        clickable("This contact").performClick()
+        val manager = app.getSystemService(ShortcutManager::class.java)
+        waitFor { manager.pinnedShortcuts.size == 1 }
+        assertEquals("Anna Virtanen", manager.pinnedShortcuts.single().shortLabel)
+        // Hidden: the name goes from the home screen too
+        press("Menu")
+        clickable("Hide").performClick()
+        waitForText("Hide 1 contact?")
+        clickable("Hide").performClick()
+        ready(41)
+        waitFor { manager.pinnedShortcuts.single().shortLabel == "Contact" }
+    }
+
+    @Test
+    fun numbersWithoutACountry() {
+        ready()
+        press("Menu")
+        clickable("Clean up").performClick()
+        waitForText("No duplicates found")
+        clickable("No country code").performScrollTo().performClick()
+        clickable("Country").performClick()
+        waitForText("Afghanistan")
+        field("Search").performTextInput("finl")
+        rule.waitForIdle()
+        clickable("Finland").performClick()
+        waitForText("Change 2 numbers?")
+        picture("country")
+        rule.onNodeWithText("Matti Korhonen").performClick()
+        waitForText("Change 1 number?")
+        clickable("Change").performClick()
+        waitForText("1 number changed")
+        waitFor { fake.count("rows", "replace(data1, ' ', '') = '+358401234567'") == 1 }
+        assertEquals(1, fake.count("rows", "data1 = '050 765 4321'"))
+        rule.onNodeWithText("Undo").performClick()
+        waitFor { fake.count("rows", "data1 = '040 123 4567'") == 1 }
+        waitForText("Anna Virtanen")
     }
 
     // It must not become a contact for all apps, not even on a new phone

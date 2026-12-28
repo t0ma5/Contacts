@@ -84,8 +84,17 @@ fun SettingsPage(hands: Hands, onClose: () -> Unit) {
                     Press(stringResource(R.string.backup_off), stringResource(R.string.backup_off_note)) { app.backup.turnOff() }
                 }
 
-                if (!app.keeping.hiddenRows.isNullOrEmpty() || !settings.hiddenInFiles) {
-                    Setting(R.string.hidden_in_files, R.string.hidden_in_files_note, settings.hiddenInFiles) { settings.hiddenInFiles = it }
+                if (!app.keeping.hiddenRows.isNullOrEmpty() || !settings.hiddenInFiles || !settings.lockHidden) {
+                    Group(R.string.hidden_contacts)
+                    // Whoever finds the phone must not switch it off
+                    Setting(R.string.lock_hidden, R.string.lock_hidden_note, app.lock.isOn) { on ->
+                        when {
+                            !app.lock.isPossible -> hands.messages.show(app.getString(R.string.no_screen_lock))
+                            on -> settings.lockHidden = true
+                            else -> hands.unlocked { settings.lockHidden = false }
+                        }
+                    }
+                    Setting(R.string.hidden_in_files, R.string.hidden_in_files_note, settings.hiddenInFiles) { hands.unlocked { settings.hiddenInFiles = it } }
                 }
 
                 if (app.people.canRead) {

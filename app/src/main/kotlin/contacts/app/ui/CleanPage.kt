@@ -1,4 +1,4 @@
-// What needs a clean-up: duplicates, contacts without a number and contacts without a name
+// What needs a clean-up: duplicates, contacts without a number or a name, and numbers without the code of a country
 package contacts.app.ui
 
 import androidx.compose.runtime.Composable
@@ -15,6 +15,7 @@ private enum class Untidy(val title: Int, val empty: Int) {
     DUPLICATES(R.string.duplicates, R.string.no_duplicates),
     NO_NUMBER(R.string.no_number, R.string.all_have_number),
     NO_NAME(R.string.no_name, R.string.all_have_name),
+    NO_COUNTRY(R.string.no_country, R.string.all_have_country),
 }
 
 @Composable
@@ -23,6 +24,10 @@ fun CleanPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
     val tabs: @Composable () -> Unit = { Tabs(Untidy.entries.map { it to stringResource(it.title) }, tab) { tab = it } }
     if (tab == Untidy.DUPLICATES) {
         DuplicatesPage(hands, open, onClose, tabs)
+        return
+    }
+    if (tab == Untidy.NO_COUNTRY) {
+        NumbersPage(hands, onClose, tabs)
         return
     }
     val people = hands.app.people

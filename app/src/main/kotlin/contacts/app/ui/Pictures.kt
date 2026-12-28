@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.core.net.toUri
+import contacts.app.data.firstLetter
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,10 +66,4 @@ fun Tile(picture: ImageBitmap?, name: String, side: Dp, modifier: Modifier = Mod
             Text(firstLetter(name), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
         }
     }
-}
-
-// Not half of an emoji
-private fun firstLetter(name: String): String {
-    val at = name.indexOfFirst { it.isLetterOrDigit() || it.isSurrogate() }
-    return if (at < 0) "" else String(Character.toChars(name.codePointAt(at))).uppercase()
 }

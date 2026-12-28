@@ -51,6 +51,9 @@ class People(private val context: Context, scope: CoroutineScope, private val se
     var changes by mutableIntStateOf(0)
         private set
 
+    // Told after each reading that worked
+    var onRead: (List<Row>) -> Unit = {}
+
     // Several changes in a row need only one more reading
     private val wishes = Channel<Unit>(Channel.CONFLATED)
     private var watching = false
@@ -104,6 +107,7 @@ class People(private val context: Context, scope: CoroutineScope, private val se
         if (found != null) {
             rows = found.first
             groups = found.second
+            onRead(found.first)
         }
         failed = found == null
         changes++

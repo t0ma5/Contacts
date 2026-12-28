@@ -6,7 +6,9 @@ import android.app.job.JobService
 import contacts.app.data.Backup
 import contacts.app.data.Deleting
 import contacts.app.data.Files
+import contacts.app.data.Home
 import contacts.app.data.Keeping
+import contacts.app.data.Lock
 import contacts.app.data.People
 import contacts.app.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,10 @@ class ContactsApp : Application() {
         private set
     lateinit var keeping: Keeping
         private set
+    lateinit var lock: Lock
+        private set
+    lateinit var home: Home
+        private set
     lateinit var files: Files
         private set
     lateinit var deleting: Deleting
@@ -37,6 +43,9 @@ class ContactsApp : Application() {
         settings = Settings(this)
         people = People(this, scope, settings)
         keeping = Keeping(this, settings)
+        lock = Lock(this, settings)
+        home = Home(this)
+        people.onRead = { rows -> scope.launch { home.refresh(rows.map { it.person }) } }
         files = Files(this, scope, people, keeping, settings)
         deleting = Deleting(this, scope, people, files, keeping)
         backup = Backup(this, settings, files)

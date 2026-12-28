@@ -5,7 +5,7 @@ English only, dark by default. No internet permission, no Google Play services, 
 
 A step is done when its tests are green. Nothing is built, locally or on GitHub, before the owner says so.
 
-**28 December 2026:** all steps are written, and step 9 too. Import, export and backup work on the owner's phone, the rest was not tried
+**28 December 2026:** all steps are written, and steps 9 and 10 too. Import, export and backup work on the owner's phone, the rest was not tried
 there yet.
 
 ## Decided by the owner, 26 December 2026
@@ -26,6 +26,7 @@ there yet.
 7. **Other apps**: choose a contact for another app, "Add to contacts" from the phone app, edit from outside.
 8. **Release**: icon, README with pictures, GitHub workflow with the check that the app can't go online, first APK.
 9. **Wishes of the owner, 28 December 2026**: choose what is imported, bin, hidden contacts, choose what is shared, contacts without a number or a name.
+10. **More wishes, the same day**: a lock for the hidden contacts, icons on the home screen, numbers without a country code.
 
 After step 3 it can replace a contacts app for daily use. It should be tried on a real phone then, not at the end.
 
@@ -34,14 +35,14 @@ After step 3 it can replace a contacts app for daily use. It should be tried on 
 | Page | What is there |
 |---|---|
 | Contacts | Title row with search, plus and menu. Tabs: All, Favorites and Groups. Rows: small square photo or first letter, name. No number in the row by default |
-| One contact | Photo if there is one, name, then numbers, e-mails, addresses, dates, websites, note. Tap a number: phone app. Icon beside it: message. Long press: copy. At the top favorite, edit, menu (share, QR code, groups, hide, delete) |
+| One contact | Photo if there is one, name, then numbers, e-mails, addresses, dates, websites, note. Tap a number: phone app. Icon beside it: message. Long press: copy. At the top favorite, edit, menu (share, QR code, add to home screen, groups, hide, delete) |
 | Edit | Name and number first. "Add field" opens a menu with the rest, so an empty form has two or three fields, not fifteen. What was typed stays if the app is closed |
 | Group | The contacts in it, "Add contacts", menu with rename, share, export and delete |
-| Clean up | Tabs. Duplicates: pairs with the same number, e-mail or name, "Join" for each, "Not the same" to hide it. No number and No name: contacts to complete or delete |
-| Hidden contacts | In the menu only if there are any. The same list, plus makes a new hidden one |
+| Clean up | Tabs. Duplicates: pairs with the same number, e-mail or name, "Join" for each, "Not the same" to hide it. No number and No name: contacts to complete or delete. No country code: old and new number, a check box each |
+| Hidden contacts | In the menu only if there are any. The same list, plus makes a new hidden one. Locked until Android has asked who it is |
 | Bin | In the menu only if something is in it. The newest first, with the days that are left. Restore, delete for good, empty |
 | Import | Who is new in the file, with a check box each, and what is new if somebody of that name is here already |
-| Settings | Sort by first or last name, show name as first-last or last-first, numbers in the list, light theme, backup, new contacts go to, import, export, licences, source |
+| Settings | Sort by first or last name, show name as first-last or last-first, numbers in the list, light theme, backup, lock for hidden contacts, hidden contacts in files, new contacts go to, import, export, licences, source |
 
 Main menu: Select, Clean up, Hidden contacts, Bin, Import, Export, Settings.
 
@@ -81,7 +82,26 @@ photo beside it (`Keeping.kt`). Rules:
 - Other apps never get a hidden contact, also not when they ask "Who has this number?".
 - The 30 days go by the clock of the phone. If that is wrong by more than a month, the bin is emptied too early.
 - A photo that Android can't read is not in the file. The contact goes anyway: otherwise it could never be deleted.
-- There is no lock. Hidden means hidden from other apps, not from somebody who holds the phone.
+
+**Lock.** Android asks for the fingerprint, the face or the PIN (`BiometricPrompt`, no library) and tells the app only yes or no. Rules:
+
+- On by default, but only if the phone has a screen lock. Without one there is nothing to ask for.
+- Open until the app was left for more than a minute, or the screen was turned off in it.
+- Behind it are the hidden contacts, those of them in the bin, an export of all contacts, a new backup folder, and the switches for the
+  lock itself and for hidden contacts in files. An export of chosen contacts never has hidden ones, so it isn't asked for.
+- Android's list of recent apps shows no picture of hidden contacts.
+- It is a door, not a safe: the files are protected as all private files of an app, not encrypted once more.
+
+**Home screen.** An icon opens the page of a contact in this app, or the phone app with a number (`ShortcutManager`). An app can't take an
+icon away, only change it or switch it off. After each reading of the contacts the icons get the name, photo and number of now. If the
+contact is hidden or deleted, or the number is gone, the icon is called "Contact" and is switched off. If it
+comes back, so does the icon, but only if Android finds it by its old key: not after a restore into a Google account.
+This happens while the app runs, so after a change by another app it waits until the app is opened. Which contact an icon belongs to
+is saved in this app, because the app of the home screen can read what is in an icon.
+
+**Country code.** Android has the rules of each country (`PhoneNumberUtils`), so only whole and valid numbers are offered. The country is
+that of the SIM card and can be changed. A number is only written if it is still the one that was shown. What another app owns
+is left alone.
 
 **Sharing** asks what to share if there is more than one detail. Groups and the star are never in it: they say what the user thinks of
 somebody. Exports and backups have them.
@@ -132,7 +152,7 @@ It has at most 800 bytes. What doesn't fit is left out from the end, and the pag
   Android's list is the database, settings are in a small file.
 - Added: ez-vcard (without its parts for JSON and HTML), ZXing core for the QR code. No image library: contact photos are small.
 - No native code, so the APK runs on arm64 without being split.
-- Permissions: read and write contacts, start after a reboot (for the backup). Nothing else.
+- Permissions: read and write contacts, start after a reboot (for the backup), fingerprint or face (for the lock). Nothing else.
 - `ui/` comes from the design skill. `data/` has one file each for reading, changing, vCard, backup and duplicates.
 - Tests with Robolectric and a pretend contact list, screenshots in dark and light, at normal and largest font, 360 dp wide.
   Must hold: 5,000 contacts scroll smoothly, a contact survives export and import unchanged.
@@ -151,6 +171,7 @@ It has at most 800 bytes. What doesn't fit is left out from the end, and the pag
 | Languages | English first, all texts are in `strings.xml` |
 | SIM contacts | later, only if needed |
 | Bin that keeps deleted contacts for 30 days | yes |
+| Lock for hidden contacts, icons on the home screen, country codes | yes |
 
 ## Licence
 
