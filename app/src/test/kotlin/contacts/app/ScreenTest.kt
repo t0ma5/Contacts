@@ -433,7 +433,8 @@ class ScreenTest {
         rule.onNodeWithText("What to share?").assertDoesNotExist()
         press("Back")
         press("Back")
-        waitForText("Matti Korhonen")
+        // The first one in the list now
+        waitForText("Bea 0 Test")
         rule.onNodeWithText("What to share?").assertDoesNotExist()
         rule.onNodeWithText("anna@example.com").assertDoesNotExist()
     }
@@ -443,7 +444,14 @@ class ScreenTest {
     fun noWayAroundTheLock() {
         withScreenLock()
         hideAnna()
-        rule.runOnUiThread { app.scope.launch { withContext(Dispatchers.IO) { app.keeping.throwAwayHidden(app.keeping.hidden.all().single().id) }; app.keeping.read() } }
+        // Only this thread may ask the rule for it
+        val app = app
+        rule.runOnUiThread {
+            app.scope.launch {
+                withContext(Dispatchers.IO) { app.keeping.throwAwayHidden(app.keeping.hidden.all().single().id) }
+                app.keeping.read()
+            }
+        }
         waitFor { app.keeping.inBin?.size == 1 }
         press("Menu")
         clickable("Bin").performClick()
