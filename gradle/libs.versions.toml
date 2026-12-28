@@ -15,7 +15,7 @@ robolectric = "4.18.1"
 testJunit = "1.3.0"
 testRunner = "1.7.0"
 uiautomator = "2.4.1"
-zxing = "3.5.4"
+zxing = "3.6.0"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
