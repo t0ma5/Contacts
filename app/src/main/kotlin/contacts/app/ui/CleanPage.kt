@@ -1,6 +1,7 @@
 // What needs a clean-up: duplicates, contacts without a number or a name, and numbers without the code of a country
 package contacts.app.ui
 
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -21,7 +22,8 @@ private enum class Untidy(val title: Int, val empty: Int) {
 @Composable
 fun CleanPage(hands: Hands, open: (Page) -> Unit, onClose: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Untidy.DUPLICATES) }
-    val tabs: @Composable () -> Unit = { Tabs(Untidy.entries.map { it to stringResource(it.title) }, tab) { tab = it } }
+    val scroll = rememberScrollState()
+    val tabs: @Composable () -> Unit = { Tabs(Untidy.entries.map { it to stringResource(it.title) }, tab, scroll) { tab = it } }
     if (tab == Untidy.DUPLICATES) {
         DuplicatesPage(hands, open, onClose, tabs)
         return

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
@@ -253,11 +254,11 @@ fun TopRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Un
     Row(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
-// A row of words in capitals, one of them chosen
+// A row of words in capitals, one of them chosen. scroll: where the row is, for a page that is made anew with each tab.
 @Composable
-fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
+fun <T> Tabs(tabs: List<Pair<T, String>>, chosen: T, scroll: ScrollState = rememberScrollState(), onChoose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = SidePadding - 8.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = SidePadding - 8.dp)) {
         for ((tab, name) in tabs) {
             Box(
                 Modifier.selectable(tab == chosen, role = Role.Tab) { onChoose(tab) }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
